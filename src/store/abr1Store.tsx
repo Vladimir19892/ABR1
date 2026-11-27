@@ -1,0 +1,921 @@
+import React, { createContext, useContext, useEffect, useState } from 'react';
+import {
+  buildInitialApartments,
+  INITIAL_ANNOUNCEMENTS,
+  INITIAL_AUDIT_LOG,
+  INITIAL_DOCUMENTS,
+  INITIAL_NOTIFICATION_PREFS,
+  INITIAL_PEOPLE,
+  INITIAL_REQUESTS,
+  INITIAL_SETTINGS,
+  INITIAL_TRANSACTIONS,
+  SINK_PHOTO_2,
+} from '../data/seedData';
+import {
+  detectBrowserLanguage,
+  getDictionary,
+  interpolate,
+  isValidLanguageCode,
+  localizePeriodLabel,
+  translateDomainKey,
+} from '../i18n/translations';
+import {
+  Announcement,
+  Apartment,
+  AuditLogEntry,
+  AuthRoute,
+  ComplexDocument,
+  ComplexSettings,
+  LanguageCode,
+  MaintenanceRequest,
+  ManagementRoute,
+  NotificationPrefs,
+  OccupancyStatus,
+  Person,
+  PortalMode,
+  RequestPriority,
+  RequestStatus,
+  ResidentRoute,
+  Transaction,
+} from '../types/abr1';
+import { formatMonthYearForLocale, formatTRY, getNowFormatted, getTodayFormatted } from '../utils/formatters';
+
+interface PersistedState {
+  apartments: Apartment[];
+  people: Person[];
+  transactions: Transaction[];
+  requests: MaintenanceRequest[];
+  announcements: Announcement[];
+  documents: ComplexDocument[];
+  auditLog: AuditLogEntry[];
+  notificationPrefs: NotificationPrefs;
+  settings: ComplexSettings;
+  language: LanguageCode;
+}
+
+const STORAGE_KEY = 'abr1_portal_state_v1';
+
+function loadInitialState(): PersistedState {
+  const detectedLang = detectBrowserLanguage();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      return {
+        apartments: parsed.apartments ?? buildInitialApartments(),
+        people: parsed.people ?? INITIAL_PEOPLE,
+        transactions: parsed.transactions ?? INITIAL_TRANSACTIONS,
+        requests: parsed.requests ?? INITIAL_REQUESTS,
+        announcements: parsed.announcements ?? INITIAL_ANNOUNCEMENTS,
+        documents: parsed.documents ?? INITIAL_DOCUMENTS,
+        auditLog: parsed.auditLog ?? INITIAL_AUDIT_LOG,
+        notificationPrefs: parsed.notificationPrefs ?? INITIAL_NOTIFICATION_PREFS,
+        settings: parsed.settings ?? INITIAL_SETTINGS,
+        language: isValidLanguageCode(parsed.language) ? parsed.language : detectedLang,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    apartments: buildInitialApartments(),
+    people: INITIAL_PEOPLE,
+    transactions: INITIAL_TRANSACTIONS,
+    requests: INITIAL_REQUESTS,
+    announcements: INITIAL_ANNOUNCEMENTS,
+    documents: INITIAL_DOCUMENTS,
+    auditLog: INITIAL_AUDIT_LOG,
+    notificationPrefs: INITIAL_NOTIFICATION_PREFS,
+    settings: INITIAL_SETTINGS,
+    language: detectedLang,
+  };
+}
+
+interface Abr1ContextValue extends PersistedState {
+  portalMode: PortalMode;
+  setPortalMode: (mode: PortalMode) => void;
+  residentRoute: ResidentRoute;
+  setResidentRoute: (route: ResidentRoute) => void;
+  managementRoute: ManagementRoute;
+  setManagementRoute: (route: ManagementRoute) => void;
+  authRoute: AuthRoute;
+  setAuthRoute: (route: AuthRoute) => void;
+
+  activeApartmentId: string;
+  selectedTransactionId: string;
+  setSelectedTransactionId: (id: string) => void;
+  selectedRequestId: string;
+  setSelectedRequestId: (id: string) => void;
+  selectedAnnouncementId: string;
+  setSelectedAnnouncementId: (id: string) => void;
+  selectedDocumentId: string;
+  setSelectedDocumentId: (id: string) => void;
+  selectedAdminApartmentId: string;
+  setSelectedAdminApartmentId: (id: string) => void;
+
+  toastMessage: string | null;
+  showToast: (msg: string) => void;
+
+  setLanguage: (lang: LanguageCode) => void;
+  updateResidentProfile: (data: { fullName: string; email: string; phone: string }) => void;
+  toggleNotificationPref: (key: keyof NotificationPrefs) => void;
+
+  // Finance actions
+  recordPayment: (payload: {
+    apartmentId: string;
+    amount: number;
+    method: string;
+    periodLabel: string;
+    periodKey?: string;
+  }) => void;
+  createMonthlyCharge: (payload: {
+    periodLabel: string;
+    periodKey?: string;
+    amount: number;
+    scope: 'all' | 'A' | 'B';
+    title?: string;
+    isSpecial?: boolean;
+  }) => void;
+  sendDebtReminder: (apartmentId: string) => void;
+
+  // Request actions
+  createMaintenanceRequest: (payload: {
+    category: string;
+    title: string;
+    description: string;
+    preferredContact: string;
+    priority: RequestPriority;
+    photos: string[];
+  }) => string;
+  updateRequestStatus: (requestId: string, status: RequestStatus) => void;
+  updateRequestDetailsAdmin: (
+    requestId: string,
+    updates: { assignee?: string; priority?: RequestPriority; status?: RequestStatus }
+  ) => void;
+  sendRequestMessage: (requestId: string, role: 'resident' | 'management', text: string) => void;
+  addRequestInternalNote: (requestId: string, text: string) => void;
+  recordRequestMaterialExpense: (requestId: string, amount: number) => void;
+  appendRequestDescription: (requestId: string, extra: string) => void;
+  addRequestPhoto: (requestId: string, photoUrl?: string) => void;
+  cancelRequest: (requestId: string) => void;
+  confirmRequestResolution: (requestId: string) => void;
+  reopenRequest: (requestId: string) => void;
+
+  // Announcement & Document actions
+  publishAnnouncement: (payload: {
+    title: string;
+    category: string;
+    audience: 'Все жильцы' | 'Блок A' | 'Блок B';
+    body: string;
+    important: boolean;
+    status: 'Опубликовано' | 'Черновик' | 'Запланировано';
+  }) => void;
+  markAnnouncementRead: (id: string) => void;
+  uploadDocument: (payload: {
+    title: string;
+    category: string;
+    visibility: ComplexDocument['visibility'];
+  }) => void;
+  publishDocument: (id: string) => void;
+
+  // People & Apartment & Settings actions
+  addPerson: (payload: { fullName: string; role: 'owner' | 'tenant'; apartmentId: string; phone?: string; email?: string }) => void;
+  togglePersonAccess: (personId: string) => void;
+  updateApartmentOccupancy: (apartmentId: string, occupancy: OccupancyStatus) => void;
+  updateComplexSettings: (updates: Partial<ComplexSettings>) => void;
+  resetDemoData: () => void;
+}
+
+const Abr1Context = createContext<Abr1ContextValue | null>(null);
+
+export function Abr1Provider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<PersistedState>(loadInitialState);
+  const [portalMode, setPortalMode] = useState<PortalMode>('resident');
+  const [residentRoute, setResidentRoute] = useState<ResidentRoute>('home');
+  const [managementRoute, setManagementRoute] = useState<ManagementRoute>('overview');
+  const [authRoute, setAuthRoute] = useState<AuthRoute>('login');
+
+  const activeApartmentId = 'A-8';
+  const [selectedTransactionId, setSelectedTransactionId] = useState<string>('TRX-2026-1105-A8');
+  const [selectedRequestId, setSelectedRequestId] = useState<string>('#ABR1-00245');
+  const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<string>('ANN-1');
+  const [selectedDocumentId, setSelectedDocumentId] = useState<string>('DOC-1');
+  const [selectedAdminApartmentId, setSelectedAdminApartmentId] = useState<string>('A-8');
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // ignore
+    }
+  }, [state]);
+
+  useEffect(() => {
+    const bundle = getDictionary(state.language);
+    document.documentElement.lang = state.language;
+    document.documentElement.dir = bundle.dir;
+    document.title = bundle.meta.title;
+
+    const setMetaContent = (selector: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.setAttribute('content', content);
+    };
+    setMetaContent('meta[name="description"]', bundle.meta.description);
+    setMetaContent('meta[property="og:title"]', bundle.meta.ogTitle);
+    setMetaContent('meta[property="og:description"]', bundle.meta.ogDescription);
+  }, [state.language]);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 2800);
+  };
+
+  const setLanguage = (language: LanguageCode) => {
+    setState((prev) => ({ ...prev, language }));
+    const nextBundle = getDictionary(language);
+    showToast(interpolate(nextBundle.toasts.languageChanged, { label: nextBundle.label }));
+  };
+
+  const updateResidentProfile = (data: { fullName: string; email: string; phone: string }) => {
+    setState((prev) => ({
+      ...prev,
+      people: prev.people.map((p) =>
+        p.id === 'P-1' ? { ...p, fullName: data.fullName, email: data.email, phone: data.phone } : p
+      ),
+      apartments: prev.apartments.map((a) =>
+        a.id === activeApartmentId
+          ? {
+              ...a,
+              ownerName: data.fullName,
+              tenantName: a.occupancy === 'Проживает собственник' ? data.fullName : a.tenantName,
+            }
+          : a
+      ),
+    }));
+    showToast(getDictionary(state.language).toasts.profileUpdated);
+  };
+
+  const toggleNotificationPref = (key: keyof NotificationPrefs) => {
+    setState((prev) => ({
+      ...prev,
+      notificationPrefs: {
+        ...prev.notificationPrefs,
+        [key]: !prev.notificationPrefs[key],
+      },
+    }));
+    showToast(getDictionary(state.language).toasts.notificationsSaved);
+  };
+
+  const recordPayment = (payload: {
+    apartmentId: string;
+    amount: number;
+    method: string;
+    periodLabel: string;
+    periodKey?: string;
+  }) => {
+    const today = getTodayFormatted();
+    const now = getNowFormatted();
+    const periodKey = payload.periodKey && /^\d{4}-\d{2}$/.test(payload.periodKey) ? payload.periodKey : '2026-11';
+    const canonicalPeriodLabel = payload.periodLabel || formatMonthYearForLocale(periodKey, 'ru');
+    setState((prev) => {
+      const apt = prev.apartments.find((a) => a.id === payload.apartmentId);
+      if (!apt) return prev;
+      const oldBalance = apt.balance;
+      const newBalance = oldBalance - payload.amount;
+      const newPaid = apt.paid2026 + payload.amount;
+      const newOverdue = newBalance <= 0 ? 0 : Math.ceil(newBalance / apt.monthlyAidat);
+      const trxId = `TRX-2026-${Date.now().toString().slice(-4)}-${apt.id.replace('-', '')}`;
+      const isAdvance = newBalance < 0 && oldBalance <= 0;
+
+      const newTx: Transaction = {
+        id: trxId,
+        apartmentId: apt.id,
+        block: apt.block,
+        date: today,
+        periodKey,
+        periodLabel: canonicalPeriodLabel,
+        kind: 'payment',
+        category: 'Айдат',
+        title: `Оплата (${canonicalPeriodLabel})`,
+        description: `${payload.method} · Кв. ${apt.id}`,
+        amount: payload.amount,
+        method: payload.method,
+        registeredBy: 'М. Йылмаз',
+        statusLabel: 'Зачислен',
+        receiptAvailable: true,
+      };
+
+      const auditEntry: AuditLogEntry = {
+        id: `AUD-${Date.now()}`,
+        timestamp: now,
+        user: 'М. Йылмаз',
+        action: isAdvance ? 'Регистрация аванса' : 'Регистрация платежа',
+        target: `Кв. ${apt.id}`,
+        change: `Баланс ${formatTRY(oldBalance)} → ${formatTRY(newBalance)}`,
+        event: {
+          type: 'PAYMENT_REGISTERED',
+          apartmentId: apt.id,
+          oldBalance,
+          newBalance,
+          isAdvance,
+        },
+      };
+
+      return {
+        ...prev,
+        apartments: prev.apartments.map((a) =>
+          a.id === apt.id
+            ? {
+                ...a,
+                paid2026: newPaid,
+                balance: newBalance,
+                overdueMonths: newOverdue,
+                paidThrough: newBalance <= 0 ? '30.11.2026' : a.paidThrough,
+              }
+            : a
+        ),
+        transactions: [newTx, ...prev.transactions],
+        auditLog: [auditEntry, ...prev.auditLog],
+      };
+    });
+    showToast(interpolate(getDictionary(state.language).toasts.paymentRecorded, { apt: payload.apartmentId }));
+  };
+
+  const createMonthlyCharge = (payload: {
+    periodLabel: string;
+    periodKey?: string;
+    amount: number;
+    scope: 'all' | 'A' | 'B';
+    title?: string;
+    isSpecial?: boolean;
+  }) => {
+    const today = getTodayFormatted();
+    const now = getNowFormatted();
+    const periodKey = payload.periodKey && /^\d{4}-\d{2}$/.test(payload.periodKey) ? payload.periodKey : '2026-12';
+    const canonicalPeriodLabel = payload.periodLabel || formatMonthYearForLocale(periodKey, 'ru');
+    setState((prev) => {
+      const targetApts = prev.apartments.filter((a) => payload.scope === 'all' || a.block === payload.scope);
+      const newTxs: Transaction[] = targetApts.map((a) => ({
+        id: `${payload.isSpecial ? 'ADD' : 'CHG'}-${Date.now().toString().slice(-4)}-${a.id}`,
+        apartmentId: a.id,
+        block: a.block,
+        date: today,
+        periodKey,
+        periodLabel: canonicalPeriodLabel,
+        kind: payload.isSpecial ? 'additional' : 'charge',
+        category: payload.isSpecial ? 'Доп. взнос' : 'Айдат',
+        title: payload.title || `Ежемесячный айдат (${canonicalPeriodLabel})`,
+        description: `Период: ${canonicalPeriodLabel} · Кв. ${a.id}`,
+        amount: payload.amount,
+        method: 'Начисление',
+        registeredBy: 'М. Йылмаз',
+        statusLabel: payload.isSpecial ? 'Доп. сбор' : 'Начислено',
+      }));
+
+      const auditEntry: AuditLogEntry = {
+        id: `AUD-${Date.now()}`,
+        timestamp: now,
+        user: 'М. Йылмаз',
+        action: 'Массовое начисление',
+        target: `${targetApts.length} кв. (${payload.scope === 'all' ? 'ABR1' : `Блок ${payload.scope}`})`,
+        change: `+${formatTRY(payload.amount)} / кв. (${canonicalPeriodLabel})`,
+        event: {
+          type: 'MONTHLY_CHARGE_CREATED',
+          count: targetApts.length,
+          scope: payload.scope,
+          amount: payload.amount,
+          periodKey,
+          periodLabel: canonicalPeriodLabel,
+        },
+      };
+
+      return {
+        ...prev,
+        apartments: prev.apartments.map((a) => {
+          if (payload.scope !== 'all' && a.block !== payload.scope) return a;
+          const nextBal = a.balance + payload.amount;
+          return {
+            ...a,
+            charged2026: a.charged2026 + payload.amount,
+            balance: nextBal,
+            overdueMonths: nextBal > 0 ? Math.max(1, Math.ceil(nextBal / a.monthlyAidat)) : 0,
+          };
+        }),
+        transactions: [...newTxs.slice(0, 6), ...prev.transactions],
+        auditLog: [auditEntry, ...prev.auditLog],
+      };
+    });
+    const localizedPeriod = localizePeriodLabel(periodKey, canonicalPeriodLabel, state.language);
+    showToast(interpolate(getDictionary(state.language).toasts.chargesGenerated, { period: localizedPeriod }));
+  };
+
+  const sendDebtReminder = (apartmentId: string) => {
+    setState((prev) => ({
+      ...prev,
+      auditLog: [
+        {
+          id: `AUD-${Date.now()}`,
+          timestamp: getNowFormatted(),
+          user: 'М. Йылмаз',
+          action: 'Напоминание о долге',
+          target: `Кв. ${apartmentId}`,
+          change: 'Отправлено уведомление собственнику',
+          event: {
+            type: 'DEBT_REMINDER_SENT',
+            apartmentId,
+          },
+        },
+        ...prev.auditLog,
+      ],
+    }));
+    showToast(interpolate(getDictionary(state.language).toasts.reminderSent, { apt: apartmentId }));
+  };
+
+  const createMaintenanceRequest = (payload: {
+    category: string;
+    title: string;
+    description: string;
+    preferredContact: string;
+    priority: RequestPriority;
+    photos: string[];
+  }): string => {
+    const num = 250 + state.requests.length + 1;
+    const newId = `#ABR1-00${num}`;
+    const now = getNowFormatted();
+    const resident = state.people.find((p) => p.id === 'P-1')?.fullName ?? 'Елена Ковалёва';
+
+    const newReq: MaintenanceRequest = {
+      id: newId,
+      apartmentId: activeApartmentId,
+      residentName: resident,
+      category: payload.category,
+      title: payload.title,
+      description: payload.description,
+      preferredContact: payload.preferredContact,
+      priority: payload.priority,
+      status: 'Новая',
+      createdAt: now,
+      updatedAt: now,
+      periodKey: '2026-11',
+      assignee: 'На рассмотрении УК',
+      photos: payload.photos,
+      timeline: [{ label: 'Заявка создана', timestamp: now, completed: true, current: true }],
+      messages: [],
+      internalNotes: [],
+    };
+
+    setState((prev) => ({
+      ...prev,
+      requests: [newReq, ...prev.requests],
+    }));
+    setSelectedRequestId(newId);
+    showToast(interpolate(getDictionary(state.language).toasts.requestSent, { id: newId }));
+    return newId;
+  };
+
+  const updateRequestStatus = (requestId: string, status: RequestStatus) => {
+    const now = getNowFormatted();
+    setState((prev) => ({
+      ...prev,
+      requests: prev.requests.map((r) => {
+        if (r.id !== requestId) return r;
+        return {
+          ...r,
+          status,
+          updatedAt: now,
+          completionComment:
+            status === 'Выполнена' && !r.completionComment
+              ? 'Работы выполнены специалистом комплекса, проверка проведена.'
+              : r.completionComment,
+          timeline: [
+            ...r.timeline.map((s) => ({ ...s, completed: true, current: false })),
+            { label: `Статус: ${status}`, timestamp: now, completed: status === 'Выполнена' || status === 'Закрыта', current: true },
+          ],
+        };
+      }),
+      auditLog: [
+        {
+          id: `AUD-${Date.now()}`,
+          timestamp: now,
+          user: 'М. Йылмаз',
+          action: 'Обновление заявки',
+          target: requestId,
+          change: `Новый статус: ${status}`,
+          event: {
+            type: 'REQUEST_STATUS_UPDATED',
+            requestId,
+            status,
+          },
+        },
+        ...prev.auditLog,
+      ],
+    }));
+    const localizedStatus = translateDomainKey(state.language, 'requestStatus', status);
+    showToast(interpolate(getDictionary(state.language).toasts.requestStatusUpdated, { id: requestId, status: localizedStatus }));
+  };
+
+  const updateRequestDetailsAdmin = (
+    requestId: string,
+    updates: { assignee?: string; priority?: RequestPriority; status?: RequestStatus }
+  ) => {
+    const now = getNowFormatted();
+    setState((prev) => ({
+      ...prev,
+      requests: prev.requests.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              assignee: updates.assignee ?? r.assignee,
+              priority: updates.priority ?? r.priority,
+              status: updates.status ?? r.status,
+              updatedAt: now,
+            }
+          : r
+      ),
+    }));
+    const dict = getDictionary(state.language);
+    if (updates.status) {
+      const localizedStatus = translateDomainKey(state.language, 'requestStatus', updates.status);
+      showToast(interpolate(dict.toasts.statusUpdated, { status: localizedStatus }));
+    } else {
+      showToast(dict.toasts.requestParamsUpdated);
+    }
+  };
+
+  const sendRequestMessage = (requestId: string, role: 'resident' | 'management', text: string) => {
+    const now = getNowFormatted().slice(0, 5) + ', ' + getNowFormatted().slice(-5);
+    setState((prev) => ({
+      ...prev,
+      requests: prev.requests.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              updatedAt: getNowFormatted(),
+              messages: [
+                ...r.messages,
+                {
+                  id: `MSG-${Date.now()}`,
+                  senderRole: role,
+                  senderName:
+                    role === 'resident'
+                      ? `Вы (Кв. ${r.apartmentId})`
+                      : 'Управляющая компания ABR1',
+                  timestamp: now,
+                  text,
+                },
+              ],
+            }
+          : r
+      ),
+    }));
+    const dict = getDictionary(state.language);
+    showToast(role === 'resident' ? dict.toasts.msgSentToManager : dict.toasts.msgSentToResident);
+  };
+
+  const addRequestInternalNote = (requestId: string, text: string) => {
+    setState((prev) => ({
+      ...prev,
+      requests: prev.requests.map((r) =>
+        r.id === requestId
+          ? {
+              ...r,
+              internalNotes: [
+                ...r.internalNotes,
+                {
+                  id: `IN-${Date.now()}`,
+                  author: 'М. Йылмаз',
+                  timestamp: getNowFormatted(),
+                  text,
+                },
+              ],
+            }
+          : r
+      ),
+    }));
+    showToast(getDictionary(state.language).toasts.internalNoteSaved);
+  };
+
+  const recordRequestMaterialExpense = (requestId: string, amount: number) => {
+    const today = getTodayFormatted();
+    setState((prev) => {
+      const req = prev.requests.find((r) => r.id === requestId);
+      const expTx: Transaction = {
+        id: `EXP-REQ-${Date.now().toString().slice(-4)}`,
+        apartmentId: 'Общий',
+        block: 'Комплекс',
+        date: today,
+        periodKey: '2026-11',
+        periodLabel: 'Ноябрь 2026',
+        kind: 'expense',
+        category: req?.category ?? 'Сантехника',
+        title: `Материалы по заявке ${requestId}`,
+        description: `Заявка ${requestId} (Кв. ${req?.apartmentId ?? 'A-8'})`,
+        amount,
+        method: 'Касса / УК',
+        registeredBy: 'М. Йылмаз',
+        statusLabel: 'Оплачен',
+      };
+      return {
+        ...prev,
+        requests: prev.requests.map((r) => (r.id === requestId ? { ...r, materialCost: amount } : r)),
+        transactions: [expTx, ...prev.transactions],
+      };
+    });
+    showToast(getDictionary(state.language).toasts.materialExpenseRecorded);
+  };
+
+  const appendRequestDescription = (requestId: string, extra: string) => {
+    setState((prev) => ({
+      ...prev,
+      requests: prev.requests.map((r) =>
+        r.id === requestId
+          ? { ...r, description: `${r.description} Дополнение: ${extra}`, updatedAt: getNowFormatted() }
+          : r
+      ),
+    }));
+    showToast(getDictionary(state.language).toasts.requestDescUpdated);
+  };
+
+  const addRequestPhoto = (requestId: string, photoUrl = SINK_PHOTO_2) => {
+    setState((prev) => ({
+      ...prev,
+      requests: prev.requests.map((r) =>
+        r.id === requestId ? { ...r, photos: [...r.photos, photoUrl], updatedAt: getNowFormatted() } : r
+      ),
+    }));
+    showToast(getDictionary(state.language).toasts.photoAdded);
+  };
+
+  const cancelRequest = (requestId: string) => {
+    updateRequestStatus(requestId, 'Отменена');
+  };
+
+  const confirmRequestResolution = (requestId: string) => {
+    updateRequestStatus(requestId, 'Закрыта');
+    showToast(getDictionary(state.language).toasts.requestClosedConfirmed);
+  };
+
+  const reopenRequest = (requestId: string) => {
+    updateRequestStatus(requestId, 'В работе');
+    showToast(getDictionary(state.language).toasts.requestReopened);
+  };
+
+  const publishAnnouncement = (payload: {
+    title: string;
+    category: string;
+    audience: 'Все жильцы' | 'Блок A' | 'Блок B';
+    body: string;
+    important: boolean;
+    status: 'Опубликовано' | 'Черновик' | 'Запланировано';
+  }) => {
+    const newAnn: Announcement = {
+      id: `ANN-${Date.now()}`,
+      title: payload.title,
+      category: payload.category,
+      audience: payload.audience,
+      date: getTodayFormatted(),
+      summary: payload.body.slice(0, 140) + (payload.body.length > 140 ? '…' : ''),
+      body: payload.body,
+      important: payload.important,
+      readByResident: false,
+      responsible: 'М. Йылмаз (Управляющий)',
+      status: payload.status,
+    };
+    setState((prev) => ({
+      ...prev,
+      announcements: [newAnn, ...prev.announcements],
+    }));
+    const dict = getDictionary(state.language);
+    showToast(
+      payload.status === 'Опубликовано'
+        ? dict.toasts.announcementPublished
+        : payload.status === 'Черновик'
+        ? dict.toasts.announcementDraftSaved
+        : dict.toasts.announcementScheduled
+    );
+  };
+
+  const markAnnouncementRead = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      announcements: prev.announcements.map((a) => (a.id === id ? { ...a, readByResident: true } : a)),
+    }));
+    showToast(getDictionary(state.language).toasts.announcementRead);
+  };
+
+  const uploadDocument = (payload: {
+    title: string;
+    category: string;
+    visibility: ComplexDocument['visibility'];
+  }) => {
+    const dict = getDictionary(state.language);
+    const localizedCategory = translateDomainKey(state.language, 'documentCategory', payload.category);
+    const localizedVisibility = translateDomainKey(state.language, 'documentVisibility', payload.visibility);
+    const newDoc: ComplexDocument = {
+      id: `DOC-${Date.now()}`,
+      title: payload.title,
+      category: payload.category,
+      date: getTodayFormatted(),
+      format: 'PDF',
+      size: '960 KB',
+      visibility: payload.visibility,
+      systemTemplate: 'uploaded_default',
+      summary: interpolate(dict.domain.documentTemplates.uploadedSummary, {
+        title: payload.title,
+        category: localizedCategory,
+      }),
+      previewParagraphs: [
+        {
+          heading: dict.domain.documentTemplates.uploadedHeading,
+          text: interpolate(dict.domain.documentTemplates.uploadedBody, {
+            title: payload.title,
+            visibility: localizedVisibility,
+          }),
+        },
+      ],
+    };
+    setState((prev) => ({
+      ...prev,
+      documents: [newDoc, ...prev.documents],
+    }));
+    showToast(dict.toasts.documentUploaded);
+  };
+
+  const publishDocument = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      documents: prev.documents.map((d) => (d.id === id ? { ...d, visibility: 'Все жильцы' } : d)),
+    }));
+    showToast(getDictionary(state.language).toasts.documentPublished);
+  };
+
+  const addPerson = (payload: {
+    fullName: string;
+    role: 'owner' | 'tenant';
+    apartmentId: string;
+    phone?: string;
+    email?: string;
+  }) => {
+    const newPerson: Person = {
+      id: `P-${Date.now()}`,
+      fullName: payload.fullName,
+      apartments: [payload.apartmentId],
+      role: payload.role,
+      roleLabel: payload.role === 'owner' ? 'Собственник' : 'Арендатор',
+      phone: payload.phone || '+90 555 010 00 99',
+      email: payload.email || 'resident@demo-abr1.tr',
+      status: 'Ожидает',
+      portalActive: false,
+    };
+    setState((prev) => ({
+      ...prev,
+      people: [newPerson, ...prev.people],
+    }));
+    showToast(getDictionary(state.language).toasts.personAdded);
+  };
+
+  const togglePersonAccess = (personId: string) => {
+    setState((prev) => {
+      const target = prev.people.find((p) => p.id === personId);
+      const nextActive = !(target?.portalActive ?? true);
+      return {
+        ...prev,
+        people: prev.people.map((p) =>
+          p.id === personId
+            ? { ...p, portalActive: nextActive, status: nextActive ? 'Активен' : 'Приостановлен' }
+            : p
+        ),
+        auditLog: [
+          {
+            id: `AUD-${Date.now()}`,
+            timestamp: getNowFormatted(),
+            user: 'М. Йылмаз',
+            action: nextActive ? 'Восстановление доступа' : 'Приостановка доступа',
+            target: target?.fullName ?? personId,
+            change: nextActive ? 'Доступ активен' : 'Доступ приостановлен',
+            event: {
+              type: 'PERSON_ACCESS_TOGGLED',
+              personName: target?.fullName ?? personId,
+              active: nextActive,
+            },
+          },
+          ...prev.auditLog,
+        ],
+      };
+    });
+    showToast(getDictionary(state.language).toasts.accessUpdatedAudit);
+  };
+
+  const updateApartmentOccupancy = (apartmentId: string, occupancy: OccupancyStatus) => {
+    setState((prev) => ({
+      ...prev,
+      apartments: prev.apartments.map((a) => (a.id === apartmentId ? { ...a, occupancy } : a)),
+    }));
+    showToast(interpolate(getDictionary(state.language).toasts.apartmentUpdated, { apt: apartmentId }));
+  };
+
+  const updateComplexSettings = (updates: Partial<ComplexSettings>) => {
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...updates },
+      auditLog: [
+        {
+          id: `AUD-${Date.now()}`,
+          timestamp: getNowFormatted(),
+          user: 'М. Йылмаз',
+          action: 'Изменение настроек',
+          target: 'ABR1 Settings',
+          change: 'Параметры комплекса сохранены',
+          event: {
+            type: 'COMPLEX_SETTINGS_UPDATED',
+          },
+        },
+        ...prev.auditLog,
+      ],
+    }));
+    showToast(getDictionary(state.language).toasts.settingsSavedAudit);
+  };
+
+  const resetDemoData = () => {
+    localStorage.removeItem(STORAGE_KEY);
+    setState((prev) => ({
+      apartments: buildInitialApartments(),
+      people: INITIAL_PEOPLE,
+      transactions: INITIAL_TRANSACTIONS,
+      requests: INITIAL_REQUESTS,
+      announcements: INITIAL_ANNOUNCEMENTS,
+      documents: INITIAL_DOCUMENTS,
+      auditLog: INITIAL_AUDIT_LOG,
+      notificationPrefs: INITIAL_NOTIFICATION_PREFS,
+      settings: INITIAL_SETTINGS,
+      language: prev.language,
+    }));
+    showToast(getDictionary(state.language).toasts.demoReset);
+  };
+
+  return (
+    <Abr1Context.Provider
+      value={{
+        ...state,
+        portalMode,
+        setPortalMode,
+        residentRoute,
+        setResidentRoute,
+        managementRoute,
+        setManagementRoute,
+        authRoute,
+        setAuthRoute,
+        activeApartmentId,
+        selectedTransactionId,
+        setSelectedTransactionId,
+        selectedRequestId,
+        setSelectedRequestId,
+        selectedAnnouncementId,
+        setSelectedAnnouncementId,
+        selectedDocumentId,
+        setSelectedDocumentId,
+        selectedAdminApartmentId,
+        setSelectedAdminApartmentId,
+        toastMessage,
+        showToast,
+        setLanguage,
+        updateResidentProfile,
+        toggleNotificationPref,
+        recordPayment,
+        createMonthlyCharge,
+        sendDebtReminder,
+        createMaintenanceRequest,
+        updateRequestStatus,
+        updateRequestDetailsAdmin,
+        sendRequestMessage,
+        addRequestInternalNote,
+        recordRequestMaterialExpense,
+        appendRequestDescription,
+        addRequestPhoto,
+        cancelRequest,
+        confirmRequestResolution,
+        reopenRequest,
+        publishAnnouncement,
+        markAnnouncementRead,
+        uploadDocument,
+        publishDocument,
+        addPerson,
+        togglePersonAccess,
+        updateApartmentOccupancy,
+        updateComplexSettings,
+        resetDemoData,
+      }}
+    >
+      {children}
+    </Abr1Context.Provider>
+  );
+}
+
+export function useAbr1() {
+  const ctx = useContext(Abr1Context);
+  if (!ctx) throw new Error('useAbr1 must be used inside Abr1Provider');
+  return ctx;
+}

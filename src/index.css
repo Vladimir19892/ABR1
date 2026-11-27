@@ -1,0 +1,68 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #17324D;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #275C78;
+  --color-on-secondary: #FFFFFF;
+  --color-accent: #268C87;
+  --color-accent-surface: #E5F2F0;
+  --color-on-accent-surface: #17324D;
+  --color-surface: #F5F7F8;
+  --color-surface-card: #FFFFFF;
+  --color-on-surface: #243342;
+  --color-on-surface-muted: #5A6774;
+  --color-outline: #E4E9ED;
+  --color-success: #26835C;
+  --color-success-surface: #E8F5EF;
+  --color-warning: #D99B35;
+  --color-warning-text: #946200;
+  --color-warning-surface: #FDF6E7;
+  --color-danger: #C84C4C;
+  --color-danger-surface: #FBECEC;
+
+  --font-display: "Plus Jakarta Sans", "Vazirmatn", system-ui, -apple-system, sans-serif;
+  --font-body: "DM Sans", "Vazirmatn", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    color: var(--color-on-surface);
+    background-color: var(--color-surface);
+  }
+
+  html[lang="fa"] {
+    font-family: "Vazirmatn", "DM Sans", system-ui, -apple-system, sans-serif;
+    line-height: 1.7;
+  }
+
+  html[lang="fa"] h1,
+  html[lang="fa"] h2,
+  html[lang="fa"] h3,
+  html[lang="fa"] h4 {
+    font-family: "Vazirmatn", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    line-height: 1.45;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button, a, select, input, textarea {
+    font-family: inherit;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

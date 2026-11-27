@@ -1,0 +1,208 @@
+import React from 'react';
+import {
+  Bell,
+  Building2,
+  CreditCard,
+  Globe,
+  Home,
+  Megaphone,
+  Search,
+  User,
+  Wrench,
+} from 'lucide-react';
+import { SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../i18n/translations';
+import { useTranslation } from '../../i18n/useTranslation';
+import { useAbr1 } from '../../store/abr1Store';
+import { LanguageCode, ResidentRoute } from '../../types/abr1';
+import { getInitials } from '../../utils/formatters';
+import { BrandMark } from '../common/BrandMark';
+
+interface ResidentLayoutProps {
+  children: React.ReactNode;
+}
+
+export function ResidentLayout({ children }: ResidentLayoutProps) {
+  const {
+    residentRoute,
+    setResidentRoute,
+    setPortalMode,
+    activeApartmentId,
+    people,
+    announcements,
+  } = useAbr1();
+
+  const { t, lang, setLanguage, format } = useTranslation();
+  const resident = people.find((p) => p.id === 'P-1');
+  const unreadCount = announcements.filter(
+    (a) => a.status === 'Опубликовано' && (a.audience === 'Все жильцы' || a.audience === 'Блок A') && !a.readByResident
+  ).length;
+
+  const isPaymentsActive =
+    residentRoute === 'payments' ||
+    residentRoute === 'transaction-details' ||
+    residentRoute === 'monthly-charges' ||
+    residentRoute === 'payment-instructions';
+  const isRequestsActive =
+    residentRoute === 'requests' ||
+    residentRoute === 'create-request' ||
+    residentRoute === 'request-details';
+  const isNewsActive =
+    residentRoute === 'announcements' ||
+    residentRoute === 'announcement-details' ||
+    residentRoute === 'documents' ||
+    residentRoute === 'document-details';
+
+  const navItems: { id: ResidentRoute; label: string; Icon: typeof Home; active: boolean; badge?: number }[] = [
+    { id: 'home', label: t.nav.home, Icon: Home, active: residentRoute === 'home' },
+    { id: 'payments', label: t.nav.payments, Icon: CreditCard, active: isPaymentsActive },
+    { id: 'requests', label: t.nav.requests, Icon: Wrench, active: isRequestsActive },
+    { id: 'announcements', label: t.nav.news, Icon: Megaphone, active: isNewsActive, badge: unreadCount },
+    { id: 'profile', label: t.nav.profile, Icon: User, active: residentRoute === 'profile' },
+  ];
+
+  return (
+    <div className="min-h-screen bg-surface text-on-surface flex flex-col">
+      {/* Top Header */}
+      <header className="sticky top-0 z-30 bg-surface-card/95 backdrop-blur-sm border-b border-outline">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setResidentRoute('home')}
+              className="flex items-center gap-2.5 text-start cursor-pointer min-w-0"
+            >
+              <BrandMark size={32} />
+              <div className="leading-tight min-w-0">
+                <div className="font-display font-bold text-sm text-primary tracking-tight">
+                  <bdi dir="ltr">{t.common.complexShort}</bdi>
+                </div>
+                <div className="text-[11px] text-on-surface-muted tabular-nums truncate">
+                  {t.common.aptShort} <bdi dir="ltr">{activeApartmentId}</bdi> · {t.common.blockA}
+                </div>
+              </div>
+            </button>
+
+            {/* Desktop Navigation */}
+            <nav className="hidden lg:flex items-center gap-1 ms-4" aria-label={t.nav.residentNavAria}>
+              {navItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setResidentRoute(item.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    item.active
+                      ? 'bg-accent-surface text-primary'
+                      : 'text-on-surface-muted hover:text-primary hover:bg-surface'
+                  }`}
+                >
+                  <item.Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                  {item.badge ? (
+                    <span className="ms-0.5 px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-danger text-white tabular-nums">
+                      {item.badge}
+                    </span>
+                  ) : null}
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="hidden md:flex items-center gap-1 px-2 py-1 rounded-lg border border-outline bg-surface">
+              <Globe className="w-3.5 h-3.5 text-secondary shrink-0" aria-hidden="true" />
+              <select
+                value={lang}
+                onChange={(e) => setLanguage(e.target.value as LanguageCode)}
+                aria-label={t.common.languageAria}
+                className="bg-transparent text-xs font-semibold text-primary focus:outline-none cursor-pointer"
+              >
+                {SUPPORTED_LANGUAGES.map((code) => (
+                  <option key={code} value={code}>
+                    {TRANSLATIONS[code].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setResidentRoute('search')}
+              className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                residentRoute === 'search'
+                  ? 'bg-accent-surface text-primary'
+                  : 'text-on-surface-muted hover:bg-surface hover:text-primary'
+              }`}
+              aria-label={t.common.search}
+              title={t.nav.searchTitle}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setResidentRoute('announcements')}
+              className="relative w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-muted hover:bg-surface hover:text-primary transition-colors cursor-pointer"
+              aria-label={t.nav.notificationsAria}
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-danger" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPortalMode('management')}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary transition-colors cursor-pointer whitespace-nowrap"
+              title={t.nav.switchToManagementTitle}
+            >
+              <Building2 className="w-3.5 h-3.5 text-secondary shrink-0" />
+              <span>{t.common.managementConsoleShort}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setResidentRoute('profile')}
+              className="w-8 h-8 rounded-full bg-primary text-on-primary text-xs font-bold flex items-center justify-center cursor-pointer shrink-0"
+              aria-label={t.nav.profileAria}
+            >
+              {getInitials(resident?.fullName ?? 'Elena Kovaleva')}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-5 pb-24 lg:pb-10">
+        {children}
+      </main>
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-card border-t border-outline px-2 py-1.5 flex items-center justify-around"
+        aria-label={t.nav.mobileMenuAria}
+      >
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => setResidentRoute(item.id)}
+            className={`relative flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+              item.active ? 'text-primary' : 'text-on-surface-muted'
+            }`}
+          >
+            <div className="relative">
+              <item.Icon className={`w-5 h-5 ${item.active ? 'text-accent' : ''}`} />
+              {item.badge ? (
+                <span className="absolute -top-1 -end-1.5 min-w-[14px] h-[14px] px-1 rounded-full bg-danger text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                  {item.badge}
+                </span>
+              ) : null}
+            </div>
+            <span className="truncate max-w-[68px]">{item.label}</span>
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}

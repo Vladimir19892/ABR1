@@ -1,0 +1,26 @@
+{
+  "name": "abr1-management-api",
+  "main": "src/worker.js",
+  "workers_dev": true,
+  "preview_urls": false,
+  "compatibility_date": "2026-11-03",
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "redact_query_string": false,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": false,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "vars": {
+    "APPS_SCRIPT_URL": "https://script.google.com/macros/s/AKfycbxIAE2PZsKBD97x6OWdZ52cdIZKT8m7SFuBO_YbagDcL2PjMSO3f0TrlAZK1EwoZ6cOgg/exec"
+  }
+}

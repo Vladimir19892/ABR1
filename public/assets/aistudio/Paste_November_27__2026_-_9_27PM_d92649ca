@@ -1,0 +1,506 @@
+<!-- Создать заявку — New Maintenance Request -->
+<!DOCTYPE html><html lang="ru" dir="ltr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Создать заявку — New Maintenance Request | ABR1 Resident</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#17324D',
+        'on-primary': '#FFFFFF',
+        'secondary': '#275C78',
+        'on-secondary': '#FFFFFF',
+        'accent': '#268C87',
+        'accent-surface': '#E5F2F0',
+        'on-accent-surface': '#17324D',
+        'surface': '#F5F7F8',
+        'surface-card': '#FFFFFF',
+        'on-surface': '#243342',
+        'on-surface-muted': '#5A6774',
+        'outline': '#E4E9ED',
+        'success': '#26835C',
+        'success-surface': '#E8F5EF',
+        'warning': '#D99B35',
+        'warning-text': '#946200',
+        'warning-surface': '#FDF6E7',
+        'danger': '#C84C4C',
+        'danger-surface': '#FBECEC',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'amount': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'amount-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'amount-md': ['26px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col max-w-md mx-auto bg-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Header -->
+    <header class="sticky top-0 z-20 bg-surface-card border-b border-outline px-page-margin py-gutter-md flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <a href="../my-requests/MyRequests.html" aria-label="Назад к заявкам" class="w-10 h-10 rounded border border-outline bg-surface-card text-on-surface hover:bg-surface flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </a>
+        <div class="flex flex-col min-w-0">
+          <h1 class="font-title text-title-md text-primary leading-tight">Создать заявку</h1>
+          <span class="font-label text-label-sm text-on-surface-muted tabular-nums">Блок A · Кв. A-8</span>
+        </div>
+      </div>
+      <select onchange="document.documentElement.dir = this.value === &#39;fa&#39; ? &#39;rtl&#39; : &#39;ltr&#39;" aria-label="Язык" class="min-h-10 rounded border border-outline bg-surface-card px-gutter-sm font-label text-label-sm">
+        <option value="ru">RU</option>
+        <option value="tr">TR</option>
+        <option value="en">EN</option>
+        <option value="uk">UK</option>
+        <option value="fa">FA (RTL)</option>
+        <option value="bs">BS</option>
+      </select>
+    </header>
+
+    <main class="flex-1 px-page-margin py-gutter-lg pb-24 flex flex-col gap-gutter-lg">
+
+      <!-- Form View -->
+      <form id="create-form" onsubmit="openSummary(event)" novalidate class="flex flex-col gap-gutter-md">
+        <div id="form-error" class="hidden rounded border border-danger bg-danger-surface p-gutter-md flex items-start gap-gutter-sm" role="alert">
+          <span class="material-symbols-outlined text-[18px] text-danger shrink-0 mt-0.5">error</span>
+          <span class="font-label text-label-sm text-primary">Заполните обязательные поля: заголовок и подробное описание заявки.</span>
+        </div>
+
+        <!-- Locked Apartment -->
+        <div class="bg-accent-surface border border-outline rounded-lg p-gutter-md flex items-center justify-between gap-gutter-sm">
+          <div class="flex flex-col">
+            <span class="font-label text-label-sm text-secondary">Квартира (автоматически)</span>
+            <span class="font-label text-label-lg text-primary tabular-nums">Блок A · Кв. A-8</span>
+          </div>
+          <span class="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">lock</span>
+        </div>
+
+        <div class="bg-surface-card border border-outline rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-on-surface">Категория <span class="text-danger">*</span></span>
+            <select id="req-cat" class="w-full min-h-10 rounded border border-outline bg-surface px-gutter-md font-body text-body-sm">
+              <option>Сантехника</option>
+              <option>Электрика</option>
+              <option>Лифты</option>
+              <option>Уборка</option>
+              <option>Бассейн</option>
+              <option>Сад и территория</option>
+              <option>Парковка</option>
+              <option>Безопасность</option>
+              <option>Другое</option>
+            </select>
+          </label>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-on-surface">Заголовок заявки <span class="text-danger">*</span></span>
+            <input id="req-title" type="text" value="Капает кран в ванной комнате" placeholder="Кратко опишите проблему" class="w-full min-h-10 rounded border border-outline bg-surface px-gutter-md font-body text-body-sm">
+          </label>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-on-surface">Подробное описание <span class="text-danger">*</span></span>
+            <textarea id="req-desc" rows="3" placeholder="Укажите место, время и детали неисправности..." class="w-full rounded border border-outline bg-surface p-gutter-md font-body text-body-sm">При открытии горячей воды подтекает соединение смесителя в гостевом санузле.</textarea>
+          </label>
+
+          <label class="flex flex-col gap-gutter-xs">
+            <span class="font-label text-label-md text-on-surface">Предпочтительный способ связи</span>
+            <select id="req-contact" class="w-full min-h-10 rounded border border-outline bg-surface px-gutter-md font-body text-body-sm">
+              <option>Чат в приложении</option>
+              <option>Телефон (+90 532 ••• 45 12)</option>
+              <option>Email (elena.kovaleva@example.com)</option>
+            </select>
+          </label>
+        </div>
+
+        <!-- Photo Attachments -->
+        <section class="bg-surface-card border border-outline rounded-lg p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-on-surface">Фотографии</span>
+            <button type="button" onclick="addDemoPhoto()" class="font-label text-label-sm text-secondary hover:text-primary">+ Добавить фото</button>
+          </div>
+          <div id="photo-grid" class="grid grid-cols-2 gap-gutter-sm">
+            <div class="relative rounded border border-outline overflow-hidden">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCs8jKFwYBV8PMtBp8T05rNcUFaU2ZsKtlwTMskiyqeEuaXi1DUJWnWOd2DPaNz2yYl1QX_xR6gmkuRyGDdp9Bozg1ZiaxYTiRQwZ9ySYB1jPeheVmKcg0gSK5F_ZiM3UM3krx01fN3fdWmtNzI48br0AbWVvS4Ir2LXL-6h60Vi2psNWChOANvHA2FClbj_JNLexFGqDTAvCxWuSUdOqYqS8rR7y-j_6ds3nGyngVR6H8CwIG2FCjrLklE7Ra9Zw" alt="Фото неисправности 1" class="w-full h-24 object-cover">
+              <button type="button" onclick="this.parentElement.remove()" aria-label="Удалить фото" class="absolute top-1 right-1 w-7 h-7 rounded-full bg-surface-card/90 border border-outline text-danger flex items-center justify-center">
+                <span class="material-symbols-outlined text-[16px]">close</span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Priority -->
+        <section class="bg-surface-card border border-outline rounded-lg p-gutter-lg flex flex-col gap-gutter-sm">
+          <span class="font-label text-label-md text-on-surface">Приоритет</span>
+          <div class="grid grid-cols-2 gap-gutter-sm">
+            <label class="flex items-center gap-gutter-xs p-gutter-sm rounded border border-outline bg-surface cursor-pointer">
+              <input type="radio" name="prio" value="Обычная" checked class="text-primary focus:ring-0">
+              <span class="font-label text-label-md text-on-surface">Обычная</span>
+            </label>
+            <label class="flex items-center gap-gutter-xs p-gutter-sm rounded border border-outline bg-surface cursor-pointer">
+              <input type="radio" name="prio" value="Срочная" class="text-danger focus:ring-0">
+              <span class="font-label text-label-md text-on-surface">Срочная</span>
+            </label>
+          </div>
+          <p class="font-label text-label-sm text-on-surface-muted">Итоговый приоритет подтверждается управляющим после оценки.</p>
+        </section>
+
+        <!-- Actions -->
+        <div class="flex gap-gutter-sm pt-gutter-xs">
+          <a href="../my-requests/MyRequests.html" class="flex-1 min-h-10 rounded border border-outline bg-surface-card text-primary font-label text-label-lg flex items-center justify-center">Отмена</a>
+          <button type="submit" class="flex-1 min-h-10 rounded bg-primary text-on-primary hover:bg-secondary font-label text-label-lg">Отправить заявку</button>
+        </div>
+      </form>
+
+      <!-- Success State -->
+      <section id="submit-success" class="hidden bg-surface-card border border-outline rounded-lg p-gutter-xl flex flex-col items-center text-center gap-gutter-md">
+        <span class="w-12 h-12 rounded-full bg-success-surface text-success flex items-center justify-center">
+          <span class="material-symbols-outlined text-[26px]">check_circle</span>
+        </span>
+        <h2 class="font-headline text-headline-sm text-primary">Заявка отправлена</h2>
+        <p class="font-body text-body-sm text-on-surface-muted">Управляющий получил ваше обращение и назначит специалиста.</p>
+        <div class="w-full bg-surface border border-outline rounded p-gutter-md flex flex-col gap-gutter-xs text-left">
+          <div class="flex justify-between font-label text-label-sm"><span class="text-on-surface-muted">Номер заявки:</span><span class="text-primary tabular-nums">#ABR1-00251</span></div>
+          <div class="flex justify-between font-label text-label-sm"><span class="text-on-surface-muted">Квартира:</span><span class="text-on-surface tabular-nums">A-8</span></div>
+          <div class="flex justify-between font-label text-label-sm"><span class="text-on-surface-muted">Дата подачи:</span><span class="text-on-surface tabular-nums">27.11.2026</span></div>
+          <div class="flex justify-between font-label text-label-sm"><span class="text-on-surface-muted">Статус:</span><span class="text-secondary">Новая</span></div>
+        </div>
+        <a href="../maintenance-request-details/MaintenanceRequestDetails.html" class="w-full min-h-10 rounded bg-primary text-on-primary font-label text-label-lg flex items-center justify-center">Посмотреть заявку</a>
+        <a href="../resident-home/ResidentHomeDashboard.html" class="w-full min-h-10 rounded border border-outline bg-surface-card text-primary font-label text-label-lg flex items-center justify-center">Вернуться на главную</a>
+      </section>
+
+    </main>
+
+    <!-- Confirmation Dialog -->
+    <div id="confirm-modal" class="hidden fixed inset-0 z-50 bg-on-surface/40 flex items-center justify-center p-gutter-lg" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <div class="bg-surface-card border border-outline rounded-lg w-full max-w-sm p-gutter-xl flex flex-col gap-gutter-md">
+        <h2 id="confirm-title" class="font-headline text-headline-sm text-primary">Подтвердить отправку?</h2>
+        <div class="bg-surface border border-outline rounded p-gutter-md flex flex-col gap-gutter-xs font-label text-label-sm">
+          <div><span class="text-on-surface-muted">Квартира:</span> <span class="text-primary">A-8</span></div>
+          <div><span class="text-on-surface-muted">Категория:</span> <span id="sum-cat" class="text-on-surface"></span></div>
+          <div><span class="text-on-surface-muted">Тема:</span> <span id="sum-title" class="text-on-surface"></span></div>
+          <div><span class="text-on-surface-muted">Приоритет:</span> <span id="sum-prio" class="text-on-surface"></span></div>
+        </div>
+        <div class="flex justify-end gap-gutter-sm">
+          <button type="button" onclick="document.getElementById(&#39;confirm-modal&#39;).classList.add(&#39;hidden&#39;)" class="min-h-10 px-gutter-md rounded border border-outline bg-surface-card text-primary font-label text-label-md">Изменить</button>
+          <button id="btn-final-submit" type="button" onclick="confirmSubmit()" class="min-h-10 px-gutter-lg rounded bg-primary text-on-primary font-label text-label-md">Подтвердить</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script data-stitch-original-script="e364766e7d521d45===../../images/plumbing_leak_sink_2.jpg">
+    function addDemoPhoto() {
+      const grid = document.getElementById('photo-grid');
+      if (grid.children.length >= 2) return;
+      const div = document.createElement('div');
+      div.className = 'relative rounded border border-outline overflow-hidden';
+      div.innerHTML = '<img src="https://lh3.googleusercontent.com/aida/ALJJyrBkkT2LRtM3V5vYdvevYajfdTXgTvLB8bg_39WcAqrpqkjFOxLynn4gl7RDI1OjZnXKB9dusqdlcx-Xd9SSg4LOOKaXtI0vGahKgFpFHfVSD4Cb1i7Bue_xUtoQDzIS4Wey7gw6xTZEyBC8Gt8ZK9hYbTtyFDT8VIAafjXtdo7eXObN6ME90q9tcQnpIjRLvHsLHpDK3sF2lDXWKqDfLfrbTmq1HpQzgObBWbbQB6f6JvejT0n8TAGWLFQB2sLtug" alt="Фото неисправности 2" class="w-full h-24 object-cover"><button type="button" onclick="this.parentElement.remove()" aria-label="Удалить фото" class="absolute top-1 right-1 w-7 h-7 rounded-full bg-surface-card/90 border border-outline text-danger flex items-center justify-center"><span class="material-symbols-outlined text-[16px]">close</span></button>';
+      grid.appendChild(div);
+    }
+    function openSummary(e) {
+      e.preventDefault();
+      const title = document.getElementById('req-title').value.trim();
+      const desc = document.getElementById('req-desc').value.trim();
+      const err = document.getElementById('form-error');
+      if (!title || !desc) { err.classList.remove('hidden'); return; }
+      err.classList.add('hidden');
+      document.getElementById('sum-cat').textContent = document.getElementById('req-cat').value;
+      document.getElementById('sum-title').textContent = title;
+      document.getElementById('sum-prio').textContent = document.querySelector('input[name="prio"]:checked').value;
+      document.getElementById('confirm-modal').classList.remove('hidden');
+    }
+    function confirmSubmit() {
+      const btn = document.getElementById('btn-final-submit');
+      btn.disabled = true;
+      btn.textContent = 'Отправка...';
+      setTimeout(() => {
+        document.getElementById('confirm-modal').classList.add('hidden');
+        document.getElementById('create-form').classList.add('hidden');
+        document.getElementById('submit-success').classList.remove('hidden');
+      }, 450);
+    }
+  </script>
+
+
+</body></html>
+
+<!-- Мои заявки — My Maintenance Requests -->
+<!DOCTYPE html><html lang="ru" dir="ltr"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Мои заявки — My Maintenance Requests | ABR1 Resident</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#17324D',
+        'on-primary': '#FFFFFF',
+        'secondary': '#275C78',
+        'on-secondary': '#FFFFFF',
+        'accent': '#268C87',
+        'accent-surface': '#E5F2F0',
+        'on-accent-surface': '#17324D',
+        'surface': '#F5F7F8',
+        'surface-card': '#FFFFFF',
+        'on-surface': '#243342',
+        'on-surface-muted': '#5A6774',
+        'outline': '#E4E9ED',
+        'success': '#26835C',
+        'success-surface': '#E8F5EF',
+        'warning': '#D99B35',
+        'warning-text': '#946200',
+        'warning-surface': '#FDF6E7',
+        'danger': '#C84C4C',
+        'danger-surface': '#FBECEC',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '10px',
+        'lg': '12px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'amount': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'amount-lg': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'amount-md': ['26px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg-mobile': ['26px', { lineHeight: '32px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col max-w-md mx-auto bg-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Header -->
+    <header class="sticky top-0 z-20 bg-surface-card border-b border-outline px-page-margin py-gutter-md flex items-center justify-between gap-gutter-sm">
+      <div class="flex flex-col min-w-0">
+        <h1 class="font-title text-title-md text-primary leading-tight">Мои заявки</h1>
+        <span class="font-label text-label-sm text-on-surface-muted tabular-nums">Блок A · Кв. A-8</span>
+      </div>
+      <a href="../create-request/CreateRequest.html" class="inline-flex items-center gap-gutter-xs min-h-10 px-gutter-md rounded bg-primary text-on-primary hover:bg-secondary font-label text-label-md shrink-0 transition-colors">
+        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+        <span>Создать заявку</span>
+      </a>
+    </header>
+
+    <main class="flex-1 px-page-margin pt-gutter-lg pb-24 flex flex-col gap-gutter-md">
+
+      <!-- Section Tabs: Активные / Завершённые / Все заявки -->
+      <div class="grid grid-cols-3 gap-gutter-xs bg-surface-card border border-outline rounded-lg p-1" role="tablist" aria-label="Статус заявок">
+        <button type="button" onclick="setScope(&#39;active&#39;, this)" class="scope-tab min-h-10 rounded bg-primary text-on-primary font-label text-label-sm">Активные (1)</button>
+        <button type="button" onclick="setScope(&#39;done&#39;, this)" class="scope-tab min-h-10 rounded text-on-surface-muted font-label text-label-sm">Завершённые (2)</button>
+        <button type="button" onclick="setScope(&#39;all&#39;, this)" class="scope-tab min-h-10 rounded text-on-surface-muted font-label text-label-sm">Все заявки (3)</button>
+      </div>
+
+      <!-- Search & Filters -->
+      <section class="bg-surface-card border border-outline rounded-lg p-gutter-md flex flex-col gap-gutter-sm">
+        <div class="relative">
+          <span class="material-symbols-outlined text-[18px] text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+          <input id="req-search" type="search" oninput="renderRequests()" placeholder="Поиск по номеру или теме..." class="w-full min-h-10 pl-9 pr-3 rounded border border-outline bg-surface font-body text-body-sm text-on-surface focus:border-primary focus:ring-0">
+        </div>
+        <div class="grid grid-cols-3 gap-gutter-xs">
+          <select id="req-cat" onchange="renderRequests()" aria-label="Категория" class="min-h-10 rounded border border-outline bg-surface px-2 font-label text-label-sm text-on-surface">
+            <option value="all">Категория</option>
+            <option value="Сантехника">Сантехника</option>
+            <option value="Электрика">Электрика</option>
+            <option value="Лифты">Лифты</option>
+          </select>
+          <select id="req-status" onchange="renderRequests()" aria-label="Статус" class="min-h-10 rounded border border-outline bg-surface px-2 font-label text-label-sm text-on-surface">
+            <option value="all">Статус</option>
+            <option value="Новая">Новая</option>
+            <option value="Принята">Принята</option>
+            <option value="В работе">В работе</option>
+            <option value="Ожидает материалов">Ожидает мат.</option>
+            <option value="Выполнена">Выполнена</option>
+            <option value="Закрыта">Закрыта</option>
+          </select>
+          <select id="req-date" onchange="renderRequests()" aria-label="Период" class="min-h-10 rounded border border-outline bg-surface px-2 font-label text-label-sm text-on-surface">
+            <option value="all">За всё время</option>
+            <option value="2026-11">Ноябрь 2026</option>
+            <option value="2026-10">Октябрь 2026</option>
+            <option value="2026-08">Август 2026</option>
+          </select>
+        </div>
+      </section>
+
+      <!-- Request Cards List -->
+      <div id="req-list" class="flex flex-col gap-gutter-md"></div>
+
+      <p class="font-label text-label-sm text-on-surface-muted text-center pt-gutter-xs">
+        Отображаются заявки только для вашей квартиры (Кв. A-8).
+      </p>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav aria-label="Основная навигация" class="fixed bottom-0 inset-x-0 z-30 bg-surface-card border-t border-outline max-w-md mx-auto">
+      <ul class="grid grid-cols-5 h-16">
+        <li><a href="../resident-home/ResidentHomeDashboard.html" class="flex flex-col items-center justify-center h-full gap-gutter-xs text-on-surface-muted hover:text-on-surface"><span class="material-symbols-outlined text-[22px]">home</span><span class="font-label text-label-sm">Главная</span></a></li>
+        <li><a href="../my-payments/MyPayments.html" class="flex flex-col items-center justify-center h-full gap-gutter-xs text-on-surface-muted hover:text-on-surface"><span class="material-symbols-outlined text-[22px]">payments</span><span class="font-label text-label-sm">Платежи</span></a></li>
+        <li><a href="../my-requests/MyRequests.html" aria-current="page" class="flex flex-col items-center justify-center h-full gap-gutter-xs text-primary"><span class="material-symbols-outlined text-[22px] text-accent" style="font-variation-settings: &#39;FILL&#39; 1;">handyman</span><span class="font-label text-label-sm">Заявки</span></a></li>
+        <li><a href="../resident-announcements/ResidentAnnouncements.html" class="flex flex-col items-center justify-center h-full gap-gutter-xs text-on-surface-muted hover:text-on-surface"><span class="material-symbols-outlined text-[22px]">campaign</span><span class="font-label text-label-sm">Новости</span></a></li>
+        <li><a href="../resident-profile/ResidentProfile.html" class="flex flex-col items-center justify-center h-full gap-gutter-xs text-on-surface-muted hover:text-on-surface"><span class="material-symbols-outlined text-[22px]">person</span><span class="font-label text-label-sm">Профиль</span></a></li>
+      </ul>
+    </nav>
+  </div>
+
+  <script>
+    const requests = [
+      { id: '#ABR1-00245', title: 'Протечка под кухонной раковиной', cat: 'Сантехника', apt: 'A-8', created: '24.11.2026', period: '2026-11', updated: '27.11.2026, 09:40', status: 'В работе', scope: 'active', priority: 'Средний', badge: 'bg-warning-surface text-warning-text' },
+      { id: '#ABR1-00232', title: 'Замена автомата освещения в прихожей', cat: 'Электрика', apt: 'A-8', created: '14.10.2026', period: '2026-10', updated: '16.10.2026, 15:10', status: 'Выполнена', scope: 'done', priority: 'Обычная', badge: 'bg-success-surface text-primary' },
+      { id: '#ABR1-00210', title: 'Регулировка доводчика входной двери', cat: 'Лифты', apt: 'A-8', created: '19.08.2026', period: '2026-08', updated: '21.08.2026, 11:20', status: 'Закрыта', scope: 'done', priority: 'Обычная', badge: 'bg-accent-surface text-primary' }
+    ];
+    let currentScope = 'active';
+    function setScope(s, btn) {
+      currentScope = s;
+      document.querySelectorAll('.scope-tab').forEach(b => {
+        b.className = 'scope-tab min-h-10 rounded text-on-surface-muted font-label text-label-sm';
+      });
+      btn.className = 'scope-tab min-h-10 rounded bg-primary text-on-primary font-label text-label-sm';
+      renderRequests();
+    }
+    function renderRequests() {
+      const q = document.getElementById('req-search').value.trim().toLowerCase();
+      const cat = document.getElementById('req-cat').value;
+      const st = document.getElementById('req-status').value;
+      const dt = document.getElementById('req-date').value;
+      const list = document.getElementById('req-list');
+      const items = requests.filter(r =>
+        (currentScope === 'all' || r.scope === currentScope) &&
+        (cat === 'all' || r.cat === cat) &&
+        (st === 'all' || r.status === st) &&
+        (dt === 'all' || r.period === dt) &&
+        (q === '' || r.id.toLowerCase().includes(q) || r.title.toLowerCase().includes(q))
+      );
+      list.innerHTML = items.length ? '' : '<div class="bg-surface-card border border-outline rounded-lg p-gutter-xl text-center font-body text-body-sm text-on-surface-muted">Заявки по выбранным фильтрам не найдены</div>';
+      items.forEach(r => {
+        const a = document.createElement('a');
+        a.href = '../maintenance-request-details/MaintenanceRequestDetails.html';
+        a.className = 'bg-surface-card border border-outline rounded-lg p-gutter-lg flex flex-col gap-gutter-sm hover:border-secondary transition-colors';
+        a.innerHTML = `
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <span class="font-label text-label-sm text-secondary tabular-nums">${r.id} · Кв. ${r.apt}</span>
+            <span class="px-gutter-sm py-gutter-xs rounded-full ${r.badge} font-label text-label-sm">${r.status}</span>
+          </div>
+          <h2 class="font-title text-title-md text-on-surface">${r.title}</h2>
+          <div class="flex flex-wrap items-center justify-between gap-gutter-xs pt-gutter-xs border-t border-outline">
+            <span class="font-label text-label-sm text-on-surface-muted">${r.cat} · Приоритет: ${r.priority}</span>
+            <span class="font-label text-label-sm text-on-surface-muted tabular-nums">Обновлено: ${r.updated}</span>
+          </div>
+        `;
+        list.appendChild(a);
+      });
+    }
+    renderRequests();
+  </script>
+
+
+</body></html>
