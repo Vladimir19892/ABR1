@@ -15,7 +15,7 @@ import { useAbr1 } from '../../store/abr1Store';
 export function SearchExplore() {
   const {
     transactions,
-    requests,
+    serviceDeskRequests,
     announcements,
     documents,
     activeApartmentId,
@@ -35,7 +35,6 @@ export function SearchExplore() {
     formatNumber,
     plural,
     localizeTx,
-    localizeReq,
     localizeAnn,
     localizeDoc,
   } = useTranslation();
@@ -53,13 +52,12 @@ export function SearchExplore() {
         keys.add(item.periodKey);
       }
     }
-    for (const r of requests) {
-      if (r.apartmentId === activeApartmentId && /^\d{4}-\d{2}$/.test(r.periodKey)) {
-        keys.add(r.periodKey);
-      }
+    for (const r of serviceDeskRequests) {
+      const ym = r.createdAt.slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym)) keys.add(ym);
     }
     return Array.from(keys).sort((a, b) => b.localeCompare(a));
-  }, [transactions, requests, activeApartmentId]);
+  }, [transactions, serviceDeskRequests, activeApartmentId]);
 
   const recentSearches = useMemo(
     () => Array.from(new Set([...customTerms, ...t.search.recentTerms])).slice(0, 4),
@@ -76,10 +74,10 @@ export function SearchExplore() {
 
   const aptReqs = useMemo(
     () =>
-      requests
-        .filter((r) => r.apartmentId === activeApartmentId)
-        .filter((r) => (periodFilter === 'all' ? true : r.periodKey === periodFilter)),
-    [requests, activeApartmentId, periodFilter]
+      serviceDeskRequests.filter((r) =>
+        periodFilter === 'all' ? true : r.createdAt.slice(0, 7) === periodFilter
+      ),
+    [serviceDeskRequests, periodFilter]
   );
 
   const visibleAnns = useMemo(
@@ -113,16 +111,12 @@ export function SearchExplore() {
       })
     : [];
   const matchedReqs = q
-    ? aptReqs.filter((r) => {
-        const loc = localizeReq(r);
-        return (
-          loc.title.toLowerCase().includes(q) ||
-          loc.description.toLowerCase().includes(q) ||
+    ? aptReqs.filter(
+        (r) =>
           r.title.toLowerCase().includes(q) ||
-          r.id.toLowerCase().includes(q) ||
+          r.requestCode.toLowerCase().includes(q) ||
           r.description.toLowerCase().includes(q)
-        );
-      })
+      )
     : [];
   const matchedAnns = q
     ? visibleAnns.filter((a) => {
@@ -316,28 +310,26 @@ export function SearchExplore() {
                 })}
 
               {(categoryTab === 'all' || categoryTab === 'requests') &&
-                matchedReqs.map((r) => {
-                  const rLoc = localizeReq(r);
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedRequestId(r.id);
-                        setResidentRoute('request-details');
-                      }}
-                      className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer"
-                    >
-                      <div>
-                        <div className="text-xs font-semibold text-secondary tabular-nums">
-                          {t.search.typeRequest} <bdi dir="ltr">{r.id}</bdi> · {rLoc.status}
-                        </div>
-                        <div className="text-sm font-bold text-primary mt-0.5">{rLoc.title}</div>
+                matchedReqs.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedRequestId(r.id);
+                      setResidentRoute('request-details');
+                    }}
+                    className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-xs font-semibold text-secondary tabular-nums">
+                        {t.search.typeRequest} <bdi dir="ltr">{r.requestCode}</bdi> ·{' '}
+                        {t.serviceDesk.statuses[r.status]}
                       </div>
-                      <ArrowRight className="w-4 h-4 text-on-surface-muted rtl:rotate-180" />
-                    </button>
-                  );
-                })}
+                      <div className="text-sm font-bold text-primary mt-0.5">{r.title}</div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-on-surface-muted rtl:rotate-180" />
+                  </button>
+                ))}
 
               {(categoryTab === 'all' || categoryTab === 'news') &&
                 matchedAnns.map((a) => {

@@ -1,17 +1,31 @@
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Loader2 } from 'lucide-react';
 import { AuthPortal } from './components/auth/AuthPortal';
 import { ManagementPortal } from './components/management/ManagementPortal';
 import { ResidentPortal } from './components/resident/ResidentPortal';
+import { useTranslation } from './i18n/useTranslation';
 import { Abr1Provider, useAbr1 } from './store/abr1Store';
 
 function AppShell() {
-  const { portalMode, toastMessage } = useAbr1();
+  const { portalMode, authUser, authLoading, canAccessManagement, toastMessage } = useAbr1();
+  const { t } = useTranslation();
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-surface flex flex-col items-center justify-center gap-3 p-6 text-primary">
+        <Loader2 className="w-6 h-6 animate-spin text-accent" />
+        <p className="text-sm font-medium text-on-surface-muted">{t.auth.checkingSession}</p>
+      </div>
+    );
+  }
+
+  const showManagement = Boolean(authUser && portalMode === 'management' && canAccessManagement);
+  const showResident = Boolean(authUser && portalMode === 'resident');
 
   return (
     <>
-      {portalMode === 'auth' && <AuthPortal />}
-      {portalMode === 'resident' && <ResidentPortal />}
-      {portalMode === 'management' && <ManagementPortal />}
+      {!showManagement && !showResident && <AuthPortal />}
+      {showResident && <ResidentPortal />}
+      {showManagement && <ManagementPortal />}
 
       {toastMessage && (
         <div

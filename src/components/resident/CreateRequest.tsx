@@ -1,84 +1,358 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Camera, CheckCircle2, Lock, Send, Trash2 } from 'lucide-react';
-import { SINK_PHOTO_1, SINK_PHOTO_2 } from '../../data/seedData';
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Lock,
+  Paperclip,
+  RefreshCw,
+  Send,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
+import {
+  createServiceDeskRequest,
+  uploadRequestAttachment,
+} from '../../services/serviceDeskApi';
 import { useAbr1 } from '../../store/abr1Store';
-import { RequestPriority } from '../../types/abr1';
-import { Modal } from '../common/Modal';
-import { SafeImage } from '../common/SafeImage';
+import {
+  ServiceDeskCategory,
+  ServiceDeskLocationArea,
+  ServiceDeskRequestItem,
+} from '../../types/abr1';
+import {
+  ALLOWED_ATTACHMENT_ACCEPT,
+  MAX_CLIENT_ATTACHMENTS,
+  mapAttachmentErrorCode,
+  validateClientAttachmentFile,
+} from '../common/RequestAttachmentsPanel';
 
-const CATEGORIES = ['Сантехника', 'Электрика', 'Лифты', 'Бассейн', 'Безопасность', 'Общие зоны'] as const;
-const CONTACTS = ['Чат в приложении', 'Телефон', 'Email'] as const;
+const CATEGORIES: ServiceDeskCategory[] = [
+  'plumbing',
+  'electrical',
+  'elevator',
+  'pool',
+  'cleaning',
+  'garden_territory',
+  'pest_control',
+  'building_structural',
+  'other',
+];
+
+const COMMON_LOCATIONS: ServiceDeskLocationArea[] = [
+  'block_a_common',
+  'block_b_common',
+  'elevator',
+  'pool',
+  'garden_territory',
+  'parking',
+  'roof_facade',
+  'entrance_gate',
+  'other_common',
+];
 
 export function CreateRequest() {
-  const { activeApartmentId, createMaintenanceRequest, setResidentRoute, setSelectedRequestId } = useAbr1();
-  const { t, format, formatNumber, tDomain } = useTranslation();
+  const {
+    authUser,
+    activeApartmentId,
+    setResidentRoute,
+    setSelectedRequestId,
+    refreshServiceDeskRequests,
+    handleApiUnauthorized,
+    showToast,
+  } = useAbr1();
 
-  const [category, setCategory] = useState('Сантехника');
+  const { t, format, formatNumber } = useTranslation();
+
+  const linkedApartments = useMemo(() => authUser?.apartments ?? [], [authUser]);
+  const [scopeType, setScopeType] = useState<'apartment' | 'common_area'>(
+    linkedApartments.length > 0 ? 'apartment' : 'common_area'
+  );
+  const [apartmentId, setApartmentId] = useState<string>(
+    linkedApartments.find((a) => a.apartmentId === activeApartmentId)?.apartmentId ??
+      linkedApartments[0]?.apartmentId ??
+      ''
+  );
+  const [block, setBlock] = useState<'A' | 'B' | 'COMMON'>('COMMON');
+  const [locationArea, setLocationArea] = useState<ServiceDeskLocationArea>('block_a_common');
+  const [locationDetail, setLocationDetail] = useState('');
+  const [category, setCategory] = useState<ServiceDeskCategory>('plumbing');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [preferredContact, setPreferredContact] = useState('Чат в приложении');
-  const [priority, setPriority] = useState<RequestPriority>('Обычная');
-  const [photos, setPhotos] = useState<string[]>([SINK_PHOTO_1]);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [createdId, setCreatedId] = useState<string | null>(null);
-  const [error, setError] = useState('');
+  const [priority, setPriority] = useState<'NORMAL' | 'URGENT'>('NORMAL');
 
-  const handleValidateAndConfirm = (e: React.FormEvent) => {
+  const [queuedFiles, setQueuedFiles] = useState<
+    Array<{
+      localId: string;
+      file: File;
+      progress: number;
+      status: 'queued' | 'uploading' | 'done' | 'failed';
+      errorMessage?: string;
+    }>
+  >([]);
+  const [attachmentError, setAttachmentError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [error, setError] = useState('');
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [createdRequest, setCreatedRequest] = useState<ServiceDeskRequestItem | null>(null);
+
+  const selectedLocationLabel =
+    scopeType === 'apartment'
+      ? `${t.common.aptShort} ${apartmentId}`
+      : t.serviceDesk.locations[locationArea];
+
+  const formatFileSize = (bytes: number): string => {
+    if (bytes < 1024) return `${formatNumber(bytes)} B`;
+    if (bytes < 1024 * 1024) return `${formatNumber(Math.max(1, Math.round(bytes / 1024)))} KB`;
+    return `${formatNumber(Number((bytes / (1024 * 1024)).toFixed(1)))} MB`;
+  };
+
+  const handleQueueFilesSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    setAttachmentError('');
+    let projected = queuedFiles.length;
+    const added: typeof queuedFiles = [];
+
+    for (const file of files) {
+      projected += 1;
+      const errCode = validateClientAttachmentFile(file, projected);
+      if (errCode) {
+        setAttachmentError(mapAttachmentErrorCode(errCode, t));
+        projected -= 1;
+        continue;
+      }
+      added.push({
+        localId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        progress: 0,
+        status: 'queued',
+      });
+    }
+
+    if (added.length > 0) {
+      setQueuedFiles((prev) => [...prev, ...added]);
+    }
+  };
+
+  const uploadSingleQueuedFile = async (requestId: string, localId: string, file: File) => {
+    setQueuedFiles((prev) =>
+      prev.map((item) =>
+        item.localId === localId
+          ? { ...item, status: 'uploading', progress: 5, errorMessage: undefined }
+          : item
+      )
+    );
+
+    const upRes = await uploadRequestAttachment(requestId, file, (pct) => {
+      setQueuedFiles((prev) =>
+        prev.map((item) => (item.localId === localId ? { ...item, progress: pct } : item))
+      );
+    });
+
+    if (!upRes.ok) {
+      if (upRes.status === 401) {
+        handleApiUnauthorized();
+        return;
+      }
+      setQueuedFiles((prev) =>
+        prev.map((item) =>
+          item.localId === localId
+            ? {
+                ...item,
+                status: 'failed',
+                errorMessage: mapAttachmentErrorCode(upRes.code, t),
+              }
+            : item
+        )
+      );
+      return;
+    }
+
+    setQueuedFiles((prev) =>
+      prev.map((item) =>
+        item.localId === localId ? { ...item, status: 'done', progress: 100 } : item
+      )
+    );
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !description.trim()) {
-      setError(t.createRequest.validationError);
+    if (scopeType === 'apartment' && !apartmentId) {
+      setError(t.serviceDesk.create.validationApartment);
+      return;
+    }
+    if (title.trim().length < 4) {
+      setError(t.serviceDesk.create.validationTitle);
+      return;
+    }
+    if (description.trim().length < 10) {
+      setError(t.serviceDesk.create.validationDescription);
       return;
     }
     setError('');
-    setConfirmOpen(true);
+    setShowConfirm(true);
   };
 
-  const handleSubmitConfirmed = () => {
-    const id = createMaintenanceRequest({
-      category,
-      title: title.trim(),
-      description: description.trim(),
-      preferredContact,
-      priority,
-      photos,
-    });
-    setConfirmOpen(false);
-    setCreatedId(id);
+  const handleConfirmSend = async () => {
+    setSubmitting(true);
+    setError('');
+
+    const payload =
+      scopeType === 'apartment'
+        ? {
+            scopeType: 'apartment' as const,
+            apartmentId,
+            locationArea: 'apartment' as const,
+            locationDetail: locationDetail.trim() || undefined,
+            category,
+            title: title.trim(),
+            description: description.trim(),
+            priority,
+          }
+        : {
+            scopeType: 'common_area' as const,
+            block,
+            locationArea,
+            locationDetail: locationDetail.trim() || undefined,
+            category,
+            title: title.trim(),
+            description: description.trim(),
+            priority,
+          };
+
+    const res = await createServiceDeskRequest(payload);
+    setSubmitting(false);
+    setShowConfirm(false);
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        handleApiUnauthorized();
+        return;
+      }
+      setError(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+
+    const req = res.data.request;
+    setCreatedRequest(req);
+    setSelectedRequestId(req.id);
+    showToast(format(t.serviceDesk.toasts.created, { code: req.requestCode }));
+
+    const filesSnapshot = [...queuedFiles];
+    if (filesSnapshot.length > 0) {
+      for (const item of filesSnapshot) {
+        await uploadSingleQueuedFile(req.id, item.localId, item.file);
+      }
+    }
+    void refreshServiceDeskRequests();
   };
 
-  const handleAttachPhoto = () => {
-    if (photos.length >= 3) return;
-    setPhotos((prev) => [...prev, prev.includes(SINK_PHOTO_1) ? SINK_PHOTO_2 : SINK_PHOTO_1]);
-  };
-
-  if (createdId) {
+  if (createdRequest) {
+    const anyUploading = queuedFiles.some(
+      (q) => q.status === 'uploading' || q.status === 'queued'
+    );
     return (
-      <div className="max-w-lg mx-auto bg-surface-card border border-outline rounded-2xl p-6 sm:p-8 text-center">
-        <div className="w-12 h-12 rounded-full bg-success-surface text-success flex items-center justify-center mx-auto">
-          <CheckCircle2 className="w-6 h-6" />
+      <div className="max-w-lg mx-auto bg-surface-card border border-outline rounded-2xl p-6 sm:p-8 text-center space-y-4">
+        <div className="w-14 h-14 rounded-full bg-success-surface text-success flex items-center justify-center mx-auto">
+          {anyUploading ? (
+            <Loader2 className="w-7 h-7 animate-spin" />
+          ) : (
+            <CheckCircle2 className="w-7 h-7" />
+          )}
         </div>
-        <h1 className="text-xl font-bold text-primary mt-4">{t.createRequest.successTitle}</h1>
-        <p className="text-sm text-on-surface-muted mt-2">
-          {format(t.createRequest.successBody, { id: createdId })}
+        <h1 className="text-xl font-bold text-primary">{t.serviceDesk.create.successTitle}</h1>
+        <p className="text-sm text-on-surface-muted">
+          {format(t.serviceDesk.create.successBody, { code: createdRequest.requestCode })}
         </p>
-        <div className="mt-6 flex flex-col sm:flex-row gap-3">
+
+        {queuedFiles.length > 0 && (
+          <div className="text-start space-y-2 pt-2">
+            {anyUploading && (
+              <div className="text-xs font-semibold text-secondary">
+                {t.serviceDesk.attachments.uploadingQueued}
+              </div>
+            )}
+            {queuedFiles.map((item) => (
+              <div
+                key={item.localId}
+                className="p-2.5 rounded-xl border border-outline bg-surface text-xs space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-primary truncate">
+                    <bdi dir="ltr">{item.file.name}</bdi>
+                  </span>
+                  <span className="text-[11px] shrink-0">
+                    {item.status === 'done' ? (
+                      <span className="text-success font-semibold">
+                        {t.serviceDesk.attachments.uploadStepDone}
+                      </span>
+                    ) : item.status === 'failed' ? (
+                      <span className="text-danger font-semibold">
+                        {t.serviceDesk.attachments.uploadStepFailed}
+                      </span>
+                    ) : (
+                      <span className="text-on-surface-muted tabular-nums">
+                        {formatNumber(item.progress)}%
+                      </span>
+                    )}
+                  </span>
+                </div>
+                {item.status === 'uploading' && (
+                  <div className="w-full h-1.5 rounded-full bg-outline/50 overflow-hidden">
+                    <div
+                      className="h-full bg-accent transition-all"
+                      style={{ width: `${Math.max(8, item.progress)}%` }}
+                    />
+                  </div>
+                )}
+                {item.status === 'failed' && (
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-danger">
+                    <span>{item.errorMessage ?? t.serviceDesk.attachments.errors.generic}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void uploadSingleQueuedFile(createdRequest.id, item.localId, item.file)
+                      }
+                      className="inline-flex items-center gap-1 font-semibold text-primary hover:text-secondary cursor-pointer shrink-0"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      {t.serviceDesk.attachments.retryBtn}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap justify-center gap-2.5 pt-2">
           <button
             type="button"
+            disabled={anyUploading}
             onClick={() => {
-              setSelectedRequestId(createdId);
+              setSelectedRequestId(createdRequest.id);
               setResidentRoute('request-details');
             }}
-            className="flex-1 py-2.5 px-4 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold cursor-pointer"
+            className="px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs sm:text-sm font-semibold cursor-pointer"
           >
-            {t.createRequest.openRequestBtn}
+            {t.serviceDesk.create.openRequestBtn}
           </button>
           <button
             type="button"
+            disabled={anyUploading}
             onClick={() => setResidentRoute('requests')}
-            className="flex-1 py-2.5 px-4 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary cursor-pointer"
+            className="px-4 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface disabled:opacity-60 text-primary text-xs sm:text-sm font-semibold cursor-pointer"
           >
-            {t.createRequest.toListBtn}
+            {t.serviceDesk.create.toListBtn}
           </button>
         </div>
       </div>
@@ -93,210 +367,336 @@ export function CreateRequest() {
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
-        {t.createRequest.backToRequests}
+        {t.serviceDesk.create.backToRequests}
       </button>
 
-      <div>
-        <h1 className="text-xl font-bold text-primary">{t.createRequest.title}</h1>
-        <p className="text-xs text-on-surface-muted mt-1">{t.createRequest.subtitle}</p>
-      </div>
+      <div className="bg-surface-card border border-outline rounded-2xl p-5 sm:p-6">
+        <h1 className="text-xl font-bold text-primary">{t.serviceDesk.create.title}</h1>
+        <p className="text-xs text-on-surface-muted mt-0.5">{t.serviceDesk.create.subtitle}</p>
 
-      <form onSubmit={handleValidateAndConfirm} className="bg-surface-card border border-outline rounded-2xl p-5 sm:p-6 space-y-4">
-        {/* Locked Apartment */}
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5">
-            {t.createRequest.aptLabel}
-          </label>
-          <div className="px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-semibold text-primary flex items-center justify-between">
-            <span className="tabular-nums">
-              {format(t.createRequest.aptValue, { apt: activeApartmentId, block: 'A' })}
-            </span>
-            <Lock className="w-4 h-4 text-on-surface-muted" />
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          {/* Scope */}
           <div>
-            <label className="block text-xs font-semibold text-on-surface mb-1.5">
-              {t.createRequest.categoryLabel}
+            <label className="block text-xs font-semibold text-primary mb-1.5">
+              {t.serviceDesk.create.scopeLabel}
             </label>
-            <select
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent"
-            >
-              {CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {tDomain('requestCategory', cat)}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-on-surface mb-1.5">
-              {t.createRequest.contactLabel}
-            </label>
-            <select
-              value={preferredContact}
-              onChange={(e) => setPreferredContact(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent"
-            >
-              {CONTACTS.map((c) => (
-                <option key={c} value={c}>
-                  {tDomain('preferredContact', c)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5">
-            {t.createRequest.subjectLabel}
-          </label>
-          <input
-            type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder={t.createRequest.subjectPlaceholder}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5">
-            {t.createRequest.descriptionLabel}
-          </label>
-          <textarea
-            rows={4}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder={t.createRequest.descriptionPlaceholder}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold text-on-surface mb-1.5">
-            {t.createRequest.priorityLabel}
-          </label>
-          <div className="grid grid-cols-2 gap-3">
-            {(['Обычная', 'Срочная'] as const).map((p) => (
-              <label
-                key={p}
-                className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer transition-colors ${
-                  priority === p
-                    ? 'border-accent bg-accent-surface text-primary'
-                    : 'border-outline bg-surface text-on-surface-muted'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="priority"
-                  value={p}
-                  checked={priority === p}
-                  onChange={() => setPriority(p)}
-                  className="text-accent focus:ring-accent"
-                />
-                <span>{tDomain('requestPriority', p)}</span>
-              </label>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <label className="text-xs font-semibold text-on-surface">
-              {format(t.createRequest.photosLabel, {
-                count: formatNumber(photos.length),
-                max: formatNumber(3),
-              })}
-            </label>
-            {photos.length < 3 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={handleAttachPhoto}
-                className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer"
+                disabled={linkedApartments.length === 0}
+                onClick={() => setScopeType('apartment')}
+                className={`p-3 rounded-xl border text-xs font-semibold text-start transition-colors ${
+                  linkedApartments.length === 0
+                    ? 'border-outline bg-surface text-on-surface-muted opacity-55 cursor-not-allowed'
+                    : scopeType === 'apartment'
+                    ? 'border-accent bg-accent-surface text-primary cursor-pointer'
+                    : 'border-outline bg-surface text-on-surface-muted hover:text-primary cursor-pointer'
+                }`}
               >
-                <Camera className="w-3.5 h-3.5" />
-                {t.createRequest.addPhotoBtn}
+                {t.serviceDesk.create.scopeApartment}
               </button>
+              <button
+                type="button"
+                onClick={() => setScopeType('common_area')}
+                className={`p-3 rounded-xl border text-xs font-semibold text-start transition-colors cursor-pointer ${
+                  scopeType === 'common_area'
+                    ? 'border-accent bg-accent-surface text-primary'
+                    : 'border-outline bg-surface text-on-surface-muted hover:text-primary'
+                }`}
+              >
+                {t.serviceDesk.create.scopeCommonArea}
+              </button>
+            </div>
+            {linkedApartments.length === 0 && (
+              <p className="text-[11px] text-on-surface-muted mt-1.5">
+                {t.serviceDesk.create.noLinkedApartments}
+              </p>
             )}
           </div>
-          {photos.length > 0 && (
-            <div className="grid grid-cols-3 gap-2.5">
-              {photos.map((url, idx) => (
-                <div key={`${url}-${idx}`} className="relative rounded-xl overflow-hidden border border-outline group">
-                  <SafeImage
-                    src={url}
-                    alt={format(t.createRequest.photoAlt, { index: formatNumber(idx + 1) })}
-                    className="w-full h-24 object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
-                    className="absolute top-1.5 end-1.5 w-6 h-6 rounded-full bg-primary/80 text-white flex items-center justify-center cursor-pointer"
-                    aria-label={t.createRequest.removePhotoAria}
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              ))}
+
+          {/* Scope-dependent apartment or common area */}
+          {scopeType === 'apartment' ? (
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">
+                {t.serviceDesk.create.apartmentLabel}
+              </label>
+              <select
+                value={apartmentId}
+                onChange={(e) => setApartmentId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              >
+                {linkedApartments.map((apt) => (
+                  <option key={apt.apartmentId} value={apt.apartmentId}>
+                    {t.common.aptShort} {apt.apartmentId} ({apt.relationshipType})
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-primary mb-1">
+                  {t.serviceDesk.create.blockLabel}
+                </label>
+                <select
+                  value={block}
+                  onChange={(e) => setBlock(e.target.value as 'A' | 'B' | 'COMMON')}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                >
+                  <option value="COMMON">{t.serviceDesk.locations.common}</option>
+                  <option value="A">{t.serviceDesk.locations.blockA}</option>
+                  <option value="B">{t.serviceDesk.locations.blockB}</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-primary mb-1">
+                  {t.serviceDesk.create.locationAreaLabel}
+                </label>
+                <select
+                  value={locationArea}
+                  onChange={(e) => setLocationArea(e.target.value as ServiceDeskLocationArea)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                >
+                  {COMMON_LOCATIONS.map((loc) => (
+                    <option key={loc} value={loc}>
+                      {t.serviceDesk.locations[loc]}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           )}
-        </div>
 
-        {error && (
-          <div className="p-3 rounded-lg bg-danger-surface text-danger text-xs font-medium">{error}</div>
-        )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">
+                {t.serviceDesk.create.categoryLabel}
+              </label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as ServiceDeskCategory)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              >
+                {CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {t.serviceDesk.categories[cat]}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        <button
-          type="submit"
-          className="w-full py-3 px-4 rounded-xl bg-primary hover:bg-secondary text-on-primary text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
-        >
-          <Send className="w-4 h-4 rtl:rotate-180" />
-          {t.createRequest.submitBtn}
-        </button>
-      </form>
-
-      <Modal
-        open={confirmOpen}
-        onClose={() => setConfirmOpen(false)}
-        title={t.createRequest.confirmTitle}
-        subtitle={format(t.createRequest.confirmSubtitle, {
-          apt: activeApartmentId,
-          category: tDomain('requestCategory', category),
-        })}
-      >
-        <div className="space-y-4">
-          <div className="p-3.5 rounded-xl bg-surface border border-outline space-y-1.5 text-xs">
-            <div className="font-bold text-primary">{title}</div>
-            <p className="text-on-surface-muted leading-relaxed">{description}</p>
-            <div className="pt-1 text-on-surface-muted">
-              {format(t.createRequest.confirmSummaryMeta, {
-                priority: tDomain('requestPriority', priority),
-                contact: tDomain('preferredContact', preferredContact),
-              })}
+            <div>
+              <label className="block text-xs font-semibold text-primary mb-1">
+                {t.serviceDesk.create.locationDetailLabel}
+              </label>
+              <input
+                type="text"
+                value={locationDetail}
+                onChange={(e) => setLocationDetail(e.target.value)}
+                placeholder={t.serviceDesk.create.locationDetailPlaceholder}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent"
+              />
             </div>
           </div>
-          <div className="flex gap-3">
-            <button
-              type="button"
-              onClick={() => setConfirmOpen(false)}
-              className="flex-1 py-2.5 rounded-xl border border-outline text-xs font-semibold text-on-surface-muted hover:text-primary cursor-pointer"
-            >
-              {t.createRequest.editBtn}
-            </button>
-            <button
-              type="button"
-              onClick={handleSubmitConfirmed}
-              className="flex-1 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold cursor-pointer"
-            >
-              {t.createRequest.confirmSendBtn}
-            </button>
+
+          <div>
+            <label className="block text-xs font-semibold text-primary mb-1">
+              {t.serviceDesk.create.titleLabel}
+            </label>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder={t.serviceDesk.create.titlePlaceholder}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-primary mb-1">
+              {t.serviceDesk.create.descriptionLabel}
+            </label>
+            <textarea
+              rows={4}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder={t.serviceDesk.create.descriptionPlaceholder}
+              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-primary mb-1.5">
+              {t.serviceDesk.create.priorityLabel}
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {(['NORMAL', 'URGENT'] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setPriority(p)}
+                  className={`px-3.5 py-2 rounded-xl border text-xs font-semibold cursor-pointer ${
+                    priority === p
+                      ? p === 'URGENT'
+                        ? 'border-danger bg-danger-surface text-danger'
+                        : 'border-accent bg-accent-surface text-primary'
+                      : 'border-outline bg-surface text-on-surface-muted'
+                  }`}
+                >
+                  {t.serviceDesk.priorities[p]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-outline bg-surface p-3.5 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <Paperclip className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold text-primary">
+                    {t.serviceDesk.attachments.createAttachTitle}
+                  </div>
+                  <p className="text-[11px] text-on-surface-muted mt-0.5">
+                    {t.serviceDesk.attachments.createAttachSub} · {t.serviceDesk.attachments.limitsHint}
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept={ALLOWED_ATTACHMENT_ACCEPT}
+                  onChange={handleQueueFilesSelected}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  disabled={queuedFiles.length >= MAX_CLIENT_ATTACHMENTS}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-3 py-1.5 rounded-xl border border-outline bg-surface-card hover:bg-accent-surface disabled:opacity-55 text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  {t.serviceDesk.attachments.selectFilesBtn}
+                </button>
+              </div>
+            </div>
+
+            {attachmentError && (
+              <div className="p-2.5 rounded-lg bg-danger-surface text-danger text-xs flex items-center gap-2">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{attachmentError}</span>
+              </div>
+            )}
+
+            {queuedFiles.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-on-surface-muted">
+                  {format(t.serviceDesk.attachments.queuedCount, {
+                    count: formatNumber(queuedFiles.length),
+                  })}
+                </div>
+                {queuedFiles.map((item) => (
+                  <div
+                    key={item.localId}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-outline bg-surface-card"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      {item.file.type === 'application/pdf' ? (
+                        <FileText className="w-3.5 h-3.5 text-secondary shrink-0" />
+                      ) : (
+                        <ImageIcon className="w-3.5 h-3.5 text-secondary shrink-0" />
+                      )}
+                      <span className="font-medium text-primary truncate">
+                        <bdi dir="ltr">{item.file.name}</bdi>
+                      </span>
+                      <span className="text-[11px] text-on-surface-muted shrink-0">
+                        <bdi dir="ltr">{formatFileSize(item.file.size)}</bdi>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQueuedFiles((prev) => prev.filter((q) => q.localId !== item.localId))
+                      }
+                      className="text-danger hover:underline inline-flex items-center gap-1 text-[11px] font-semibold shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      {t.serviceDesk.attachments.removeQueuedBtn}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-outline bg-accent-surface/40 p-3.5 flex items-start gap-2.5 text-xs text-on-surface-muted">
+            <Lock className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
+            <p className="leading-relaxed">{t.serviceDesk.create.privacyNote}</p>
+          </div>
+
+          {error && (
+            <div className="p-3 rounded-xl bg-danger-surface text-danger text-xs font-medium flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-3 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <Send className="w-4 h-4" />
+            {submitting ? t.serviceDesk.create.submittingBtn : t.serviceDesk.create.submitBtn}
+          </button>
+        </form>
+      </div>
+
+      {/* Confirmation Modal */}
+      {showConfirm && (
+        <div
+          className="fixed inset-0 z-50 bg-primary/40 flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submitting) setShowConfirm(false);
+          }}
+        >
+          <div className="bg-surface-card border border-outline rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-xl space-y-4">
+            <h2 className="text-base font-bold text-primary">{t.serviceDesk.create.confirmTitle}</h2>
+            <p className="text-xs text-on-surface-muted">{t.serviceDesk.create.confirmSubtitle}</p>
+            <div className="p-3.5 rounded-xl bg-surface border border-outline space-y-1.5 text-xs">
+              <div className="font-bold text-primary">{title}</div>
+              <div className="text-on-surface-muted">
+                {format(t.serviceDesk.create.confirmMeta, {
+                  category: t.serviceDesk.categories[category],
+                  location: selectedLocationLabel,
+                })}
+              </div>
+              <div className="text-on-surface-muted line-clamp-3">{description}</div>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setShowConfirm(false)}
+                className="px-4 py-2 rounded-xl border border-outline text-xs font-semibold text-primary cursor-pointer"
+              >
+                {t.serviceDesk.create.editBtn}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleConfirmSend()}
+                className="px-4 py-2 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold cursor-pointer"
+              >
+                {submitting ? t.serviceDesk.create.submittingBtn : t.serviceDesk.create.confirmSendBtn}
+              </button>
+            </div>
           </div>
         </div>
-      </Modal>
+      )}
     </div>
   );
 }

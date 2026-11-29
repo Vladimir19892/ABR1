@@ -1,46 +1,112 @@
-import { useMemo, useState } from 'react';
-import { Columns3, Search, Table2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Columns, Lock, RefreshCw, Search, Table } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
+import { listServiceDeskStaff } from '../../services/serviceDeskApi';
 import { useAbr1 } from '../../store/abr1Store';
-import { RequestStatus } from '../../types/abr1';
-import { PriorityLabel, RequestStatusLabel } from '../common/StatusLabel';
+import {
+  ServiceDeskCategory,
+  ServiceDeskPriority,
+  ServiceDeskStaffMember,
+  ServiceDeskStatus,
+} from '../../types/abr1';
+import { ServiceDeskPriorityLabel, ServiceDeskStatusLabel } from '../common/StatusLabel';
 
-const KANBAN_COLUMNS: RequestStatus[] = [
-  'Новая',
-  'Принята',
-  'В работе',
-  'Ожидает материалов',
-  'Выполнена',
-  'Закрыта',
+const CATEGORIES: ServiceDeskCategory[] = [
+  'plumbing',
+  'electrical',
+  'elevator',
+  'pool',
+  'cleaning',
+  'garden_territory',
+  'pest_control',
+  'building_structural',
+  'other',
+];
+
+const PRIORITIES: ServiceDeskPriority[] = ['LOW', 'NORMAL', 'HIGH', 'URGENT'];
+
+const KANBAN_COLUMNS: ServiceDeskStatus[] = [
+  'NEW',
+  'ACCEPTED',
+  'IN_PROGRESS',
+  'WAITING',
+  'RESOLVED',
+  'CLOSED',
 ];
 
 export function MaintenanceServiceDesk() {
-  const { requests, setSelectedRequestId, setManagementRoute } = useAbr1();
-  const { t, format, tDomain, localizeReq } = useTranslation();
+  const {
+    authUser,
+    serviceDeskRequests,
+    serviceDeskLoading,
+    serviceDeskError,
+    refreshServiceDeskRequests,
+    setSelectedRequestId,
+    setManagementRoute,
+  } = useAbr1();
 
-  const [view, setView] = useState<'kanban' | 'table'>('kanban');
+  const { t, formatNumber } = useTranslation();
+
+  const isManager = Boolean(authUser?.roles.includes('MANAGER'));
+
+  const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
   const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('Все');
+  const [statusFilter, setStatusFilter] = useState<ServiceDeskStatus | ''>('');
+  const [catFilter, setCatFilter] = useState<ServiceDeskCategory | ''>('');
+  const [blockFilter, setBlockFilter] = useState<'A' | 'B' | 'COMMON' | ''>('');
+  const [priorityFilter, setPriorityFilter] = useState<ServiceDeskPriority | ''>('');
+  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [staffList, setStaffList] = useState<ServiceDeskStaffMember[]>([]);
+
+  useEffect(() => {
+    if (!isManager) return;
+    let cancelled = false;
+    (async () => {
+      const res = await listServiceDeskStaff();
+      if (!cancelled && res.ok) {
+        setStaffList(res.data.staff);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isManager]);
 
   const filtered = useMemo(() => {
-    return requests
-      .filter((r) => (category === 'Все' ? true : r.category === category))
-      .filter((r) => {
-        if (!search.trim()) return true;
-        const q = search.toLowerCase();
-        const loc = localizeReq(r);
-        return (
-          r.id.toLowerCase().includes(q) ||
-          r.apartmentId.toLowerCase().includes(q) ||
-          r.title.toLowerCase().includes(q) ||
-          loc.title.toLowerCase().includes(q) ||
-          loc.category.toLowerCase().includes(q) ||
-          loc.assignee.toLowerCase().includes(q)
-        );
-      });
-  }, [requests, category, search, localizeReq]);
+    const q = search.trim().toLowerCase();
+    return serviceDeskRequests.filter((r) => {
+      if (statusFilter && r.status !== statusFilter) return false;
+      if (catFilter && r.category !== catFilter) return false;
+      if (blockFilter && r.block !== blockFilter) return false;
+      if (priorityFilter && r.priority !== priorityFilter) return false;
+      if (isManager && assigneeFilter) {
+        if (assigneeFilter === '__unassigned__') {
+          if (r.assignedPersonId !== null) return false;
+        } else if (r.assignedPersonId !== assigneeFilter) {
+          return false;
+        }
+      }
+      if (!q) return true;
+      return (
+        r.requestCode.toLowerCase().includes(q) ||
+        r.title.toLowerCase().includes(q) ||
+        r.description.toLowerCase().includes(q) ||
+        (r.apartmentId ?? '').toLowerCase().includes(q) ||
+        (r.authorName ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [
+    serviceDeskRequests,
+    statusFilter,
+    catFilter,
+    blockFilter,
+    priorityFilter,
+    assigneeFilter,
+    isManager,
+    search,
+  ]);
 
-  const openDetail = (id: string) => {
+  const openDetails = (id: string) => {
     setSelectedRequestId(id);
     setManagementRoute('maintenance-details');
   };
@@ -49,155 +115,260 @@ export function MaintenanceServiceDesk() {
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-primary">{t.management.maintenance.title}</h1>
+          <h1 className="text-xl font-bold text-primary">
+            {isManager ? t.serviceDesk.management.title : t.serviceDesk.management.staffTitle}
+          </h1>
           <p className="text-xs text-on-surface-muted mt-0.5">
-            {t.management.maintenance.subtitle}
+            {isManager ? t.serviceDesk.management.subtitle : t.serviceDesk.management.staffSubtitle}
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-outline bg-surface-card p-1 self-start">
+        <div className="flex items-center gap-2 self-start">
           <button
             type="button"
-            onClick={() => setView('kanban')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-              view === 'kanban' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'
-            }`}
+            onClick={() => void refreshServiceDeskRequests()}
+            className="px-3 py-2 rounded-xl border border-outline bg-surface-card hover:bg-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Columns3 className="w-3.5 h-3.5" aria-hidden="true" />
-            {t.management.maintenance.kanbanView}
+            <RefreshCw className={`w-3.5 h-3.5 ${serviceDeskLoading ? 'animate-spin' : ''}`} />
+            {t.serviceDesk.resident.retryBtn}
           </button>
-          <button
-            type="button"
-            onClick={() => setView('table')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-              view === 'table' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'
-            }`}
-          >
-            <Table2 className="w-3.5 h-3.5" aria-hidden="true" />
-            {t.management.maintenance.tableView}
-          </button>
+
+          <div className="inline-flex rounded-xl border border-outline bg-surface-card p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('kanban')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                viewMode === 'kanban' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'
+              }`}
+            >
+              <Columns className="w-3.5 h-3.5" />
+              {t.serviceDesk.management.kanbanView}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                viewMode === 'table' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'
+              }`}
+            >
+              <Table className="w-3.5 h-3.5" />
+              {t.serviceDesk.management.tableView}
+            </button>
+          </div>
         </div>
       </div>
 
+      {!isManager && (
+        <div className="bg-accent-surface/50 border border-outline rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-on-surface-muted">
+          <Lock className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
+          <span>{t.serviceDesk.management.staffPrivacyNotice}</span>
+        </div>
+      )}
+
       {/* Filters */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-4 flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" aria-hidden="true" />
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+        <div className="relative lg:col-span-2">
+          <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.management.maintenance.searchPlaceholder}
-            className="w-full ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary"
+            placeholder={t.serviceDesk.management.searchPlaceholder}
+            className="w-full ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
           />
         </div>
+
         <select
-          value={category}
-          onChange={(e) => setCategory(e.target.value)}
-          aria-label={t.management.maintenance.colCategory}
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as ServiceDeskStatus | '')}
           className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
         >
-          <option value="Все">{t.management.maintenance.allCategories}</option>
-          <option value="Сантехника">{tDomain('requestCategory', 'Сантехника')}</option>
-          <option value="Электрика">{tDomain('requestCategory', 'Электрика')}</option>
-          <option value="Лифты">{tDomain('requestCategory', 'Лифты')}</option>
-          <option value="Бассейн">{tDomain('requestCategory', 'Бассейн')}</option>
-          <option value="Безопасность">{tDomain('requestCategory', 'Безопасность')}</option>
-          <option value="Общие зоны">{tDomain('requestCategory', 'Общие зоны')}</option>
+          <option value="">{t.serviceDesk.management.allStatuses}</option>
+          {Object.keys(t.serviceDesk.statuses).map((st) => (
+            <option key={st} value={st}>
+              {t.serviceDesk.statuses[st as ServiceDeskStatus]}
+            </option>
+          ))}
         </select>
+
+        <select
+          value={catFilter}
+          onChange={(e) => setCatFilter(e.target.value as ServiceDeskCategory | '')}
+          className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+        >
+          <option value="">{t.serviceDesk.management.allCategories}</option>
+          {CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {t.serviceDesk.categories[c]}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={blockFilter}
+          onChange={(e) => setBlockFilter(e.target.value as 'A' | 'B' | 'COMMON' | '')}
+          className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+        >
+          <option value="">{t.serviceDesk.management.allBlocks}</option>
+          <option value="A">{t.serviceDesk.locations.blockA}</option>
+          <option value="B">{t.serviceDesk.locations.blockB}</option>
+          <option value="COMMON">{t.serviceDesk.locations.common}</option>
+        </select>
+
+        <select
+          value={priorityFilter}
+          onChange={(e) => setPriorityFilter(e.target.value as ServiceDeskPriority | '')}
+          className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+        >
+          <option value="">{t.serviceDesk.management.allPriorities}</option>
+          {PRIORITIES.map((p) => (
+            <option key={p} value={p}>
+              {t.serviceDesk.priorities[p]}
+            </option>
+          ))}
+        </select>
+
+        {isManager && (
+          <select
+            value={assigneeFilter}
+            onChange={(e) => setAssigneeFilter(e.target.value)}
+            className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary lg:col-span-2"
+          >
+            <option value="">{t.serviceDesk.management.allAssignees}</option>
+            <option value="__unassigned__">{t.serviceDesk.management.unassignedOnly}</option>
+            {staffList.map((s) => (
+              <option key={s.personId} value={s.personId}>
+                {s.legalOriginalName}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
-      {view === 'kanban' ? (
-        <div className="overflow-x-auto pb-3">
-          <div className="grid grid-cols-6 gap-3 min-w-[1050px]">
-            {KANBAN_COLUMNS.map((col) => {
-              const items = filtered.filter((r) => r.status === col);
-              return (
-                <div key={col} className="bg-surface-card border border-outline rounded-2xl p-3 flex flex-col gap-2.5">
-                  <div className="flex items-center justify-between pb-2 border-b border-outline">
-                    <span className="text-xs font-bold text-primary truncate">
-                      {tDomain('requestStatus', col)}
-                    </span>
-                    <span className="text-[11px] font-bold text-on-surface-muted tabular-nums">
-                      {items.length}
-                    </span>
-                  </div>
-                  <div className="space-y-2.5">
-                    {items.length === 0 ? (
-                      <div className="py-6 text-center text-[11px] text-on-surface-muted">
-                        {t.management.maintenance.noRequests}
-                      </div>
-                    ) : (
-                      items.map((r) => {
-                        const loc = localizeReq(r);
-                        return (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() => openDetail(r.id)}
-                            className="w-full p-3 rounded-xl bg-surface hover:bg-accent-surface/50 border border-outline text-start space-y-1.5 transition-colors cursor-pointer"
-                          >
-                            <div className="flex items-center justify-between text-[11px] text-on-surface-muted tabular-nums">
-                              <span className="font-mono font-bold text-primary">
-                                <bdi dir="ltr">{r.id}</bdi>
-                              </span>
-                              <span className="font-bold text-secondary">
-                                {format(t.management.maintenance.aptShort, { apt: r.apartmentId })}
-                              </span>
-                            </div>
-                            <div className="text-xs font-bold text-primary line-clamp-2">{loc.title}</div>
-                            <div className="flex items-center justify-between pt-1">
-                              <span className="text-[11px] text-on-surface-muted truncate">{loc.category}</span>
-                              <PriorityLabel priority={r.priority} />
-                            </div>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
+      {serviceDeskError ? (
+        <div className="bg-danger-surface/60 border border-danger/30 rounded-2xl p-6 text-center text-xs text-danger font-semibold">
+          {serviceDeskError}
+        </div>
+      ) : serviceDeskLoading && serviceDeskRequests.length === 0 ? (
+        <div className="bg-surface-card border border-outline rounded-2xl p-8 text-center text-xs text-on-surface-muted">
+          {t.serviceDesk.resident.loading}
+        </div>
+      ) : viewMode === 'kanban' ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+          {KANBAN_COLUMNS.map((colStatus) => {
+            const items = filtered.filter((r) => r.status === colStatus);
+            return (
+              <div
+                key={colStatus}
+                className="bg-surface-card border border-outline rounded-2xl p-3.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-bold text-primary">
+                    {t.serviceDesk.statuses[colStatus]}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-surface border border-outline text-[11px] font-bold text-primary tabular-nums">
+                    {formatNumber(items.length)}
+                  </span>
                 </div>
-              );
-            })}
-          </div>
+
+                {items.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-surface text-center text-xs text-on-surface-muted">
+                    {t.serviceDesk.management.noRequests}
+                  </div>
+                ) : (
+                  items.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => openDetails(r.id)}
+                      className="w-full p-3.5 rounded-xl bg-surface hover:bg-accent-surface/50 border border-outline text-start space-y-2 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-bold text-secondary tabular-nums">
+                          <bdi dir="ltr">{r.requestCode}</bdi>
+                        </span>
+                        <span className="font-semibold text-primary">
+                          {r.apartmentId ? (
+                            <>
+                              {t.common.aptShort} <bdi dir="ltr">{r.apartmentId}</bdi>
+                            </>
+                          ) : (
+                            t.serviceDesk.locations[r.locationArea]
+                          )}
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-primary line-clamp-2">{r.title}</div>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-on-surface-muted">
+                        <span>{t.serviceDesk.categories[r.category]}</span>
+                        <ServiceDeskPriorityLabel priority={r.priority} />
+                      </div>
+                      <div className="text-[11px] text-on-surface-muted truncate">
+                        {r.assignedName ?? t.serviceDesk.resident.unassignedLabel}
+                      </div>
+                    </button>
+                  ))
+                )}
+              </div>
+            );
+          })}
         </div>
       ) : (
         <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead>
-                <tr className="bg-surface text-on-surface-muted border-b border-outline">
-                  <th className="py-3 px-4 text-start font-semibold">{t.management.maintenance.colId}</th>
-                  <th className="py-3 px-4 text-start font-semibold">{t.management.maintenance.colApt}</th>
-                  <th className="py-3 px-4 text-start font-semibold">{t.management.maintenance.colSubject}</th>
-                  <th className="py-3 px-4 text-start font-semibold">{t.management.maintenance.colCategory}</th>
-                  <th className="py-3 px-4 text-start font-semibold">{t.management.maintenance.colAssignee}</th>
-                  <th className="py-3 px-4 text-start font-semibold">{t.management.maintenance.colStatus}</th>
+                <tr className="bg-surface border-b border-outline text-on-surface-muted text-start">
+                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colCode}</th>
+                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colLocation}</th>
+                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colTitle}</th>
+                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colCategory}</th>
+                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colPriority}</th>
+                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colAssignee}</th>
+                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colStatus}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline">
-                {filtered.map((r) => {
-                  const loc = localizeReq(r);
-                  return (
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-on-surface-muted">
+                      {t.serviceDesk.management.noRequests}
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((r) => (
                     <tr
                       key={r.id}
-                      onClick={() => openDetail(r.id)}
+                      onClick={() => openDetails(r.id)}
                       className="hover:bg-surface/60 cursor-pointer"
                     >
-                      <td className="py-3 px-4 font-mono font-bold text-primary tabular-nums">
-                        <bdi dir="ltr">{r.id}</bdi>
+                      <td className="py-3 px-4 font-bold text-secondary tabular-nums whitespace-nowrap">
+                        <bdi dir="ltr">{r.requestCode}</bdi>
                       </td>
-                      <td className="py-3 px-4 font-bold text-primary tabular-nums">
-                        <bdi dir="ltr">{r.apartmentId}</bdi>
+                      <td className="py-3 px-4 font-bold text-primary whitespace-nowrap">
+                        {r.apartmentId ? (
+                          <>
+                            {t.common.aptShort} <bdi dir="ltr">{r.apartmentId}</bdi>
+                          </>
+                        ) : (
+                          t.serviceDesk.locations[r.locationArea]
+                        )}
                       </td>
-                      <td className="py-3 px-4 font-semibold text-primary">{loc.title}</td>
-                      <td className="py-3 px-4 text-on-surface-muted">{loc.category}</td>
-                      <td className="py-3 px-4 text-on-surface">{loc.assignee}</td>
+                      <td className="py-3 px-4 font-semibold text-primary">{r.title}</td>
+                      <td className="py-3 px-4 text-on-surface-muted">
+                        {t.serviceDesk.categories[r.category]}
+                      </td>
                       <td className="py-3 px-4">
-                        <RequestStatusLabel status={r.status} />
+                        <ServiceDeskPriorityLabel priority={r.priority} />
+                      </td>
+                      <td className="py-3 px-4 text-on-surface">
+                        {r.assignedName ?? t.serviceDesk.resident.unassignedLabel}
+                      </td>
+                      <td className="py-3 px-4">
+                        <ServiceDeskStatusLabel status={r.status} />
                       </td>
                     </tr>
-                  );
-                })}
+                  ))
+                )}
               </tbody>
             </table>
           </div>

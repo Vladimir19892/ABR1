@@ -35,6 +35,41 @@ export type ManagementRoute =
 
 export type AuthRoute = 'login' | 'activation' | 'recovery';
 
+export type SystemRole =
+  | 'MANAGER'
+  | 'ACCOUNTANT'
+  | 'MAINTENANCE_STAFF'
+  | 'PROPERTY_OWNER'
+  | 'TENANT_RESIDENT';
+
+export type ApartmentRelationshipType =
+  | 'owner'
+  | 'co_owner'
+  | 'tenant'
+  | 'family_member'
+  | 'authorized_representative';
+
+export interface AuthApartmentLink {
+  apartmentId: string;
+  block: 'A' | 'B';
+  unitNumber: number;
+  floor: number | null;
+  layout: string | null;
+  relationshipType: ApartmentRelationshipType;
+  isPrimary: boolean;
+  canViewFinances: boolean;
+}
+
+export interface AuthUser {
+  personId: string;
+  email: string | null;
+  legalOriginalName: string;
+  preferredLanguage: LanguageCode;
+  status: 'invited' | 'active' | 'suspended';
+  roles: SystemRole[];
+  apartments: AuthApartmentLink[];
+}
+
 export type LanguageCode = 'ru' | 'tr' | 'en' | 'uk' | 'fa' | 'bs';
 
 export type OccupancyStatus = 'Проживает собственник' | 'Сдана в аренду' | 'Свободна';
@@ -231,4 +266,176 @@ export interface ComplexSettings {
   bankRecipient: string;
   bankName: string;
   bankIban: string;
+}
+
+// Stage 3: Service Desk API types
+export type ServiceDeskCategory =
+  | 'plumbing'
+  | 'electrical'
+  | 'elevator'
+  | 'pool'
+  | 'cleaning'
+  | 'garden_territory'
+  | 'pest_control'
+  | 'building_structural'
+  | 'other';
+
+export type ServiceDeskStatus =
+  | 'NEW'
+  | 'ACCEPTED'
+  | 'IN_PROGRESS'
+  | 'WAITING'
+  | 'RESOLVED'
+  | 'CLOSED'
+  | 'CANCELLED';
+
+export type ServiceDeskPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+
+export type ServiceDeskLocationArea =
+  | 'apartment'
+  | 'block_a_common'
+  | 'block_b_common'
+  | 'elevator'
+  | 'pool'
+  | 'garden_territory'
+  | 'parking'
+  | 'roof_facade'
+  | 'entrance_gate'
+  | 'other_common';
+
+export type ServiceDeskVisibilityScope = 'PRIVATE' | 'COMPLEX_OPERATIONAL_FEED';
+
+export type ServiceDeskUpdateType =
+  | 'comment'
+  | 'work_progress'
+  | 'resident_followup'
+  | 'resolution_note';
+
+export type ServiceDeskEventType =
+  | 'CREATED'
+  | 'STATUS_CHANGED'
+  | 'PRIORITY_CHANGED'
+  | 'ASSIGNED'
+  | 'UNASSIGNED'
+  | 'PARTICIPANT_ADDED'
+  | 'PARTICIPANT_REMOVED'
+  | 'PUBLIC_SUMMARY_UPDATED'
+  | 'VISIBILITY_CHANGED'
+  | 'RESOLVED'
+  | 'CLOSED'
+  | 'CANCELLED'
+  | 'ATTACHMENT_UPLOADED'
+  | 'ATTACHMENT_DELETED'
+  | 'ATTACHMENT_UPLOAD_FAILED';
+
+export interface ServiceDeskRequestItem {
+  id: string;
+  requestCode: string;
+  authorPersonId: string;
+  authorName: string | null;
+  apartmentId: string | null;
+  scopeType: 'apartment' | 'common_area';
+  block: 'A' | 'B' | 'COMMON' | null;
+  locationArea: ServiceDeskLocationArea;
+  locationDetail: string | null;
+  category: ServiceDeskCategory;
+  title: string;
+  description: string;
+  status: ServiceDeskStatus;
+  priority: ServiceDeskPriority;
+  assignedPersonId: string | null;
+  assignedName: string | null;
+  visibilityScope: ServiceDeskVisibilityScope;
+  isSensitive: boolean;
+  publicSummary: string | null;
+  attachmentCount: number;
+  resolutionSummary: string | null;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt: string | null;
+  closedAt: string | null;
+  cancelledAt: string | null;
+  permissions: {
+    isManager: boolean;
+    isAuthor: boolean;
+    isAssignedStaff: boolean;
+    isParticipant: boolean;
+    canReadInternalNotes: boolean;
+    canManageAttachments?: boolean;
+  };
+}
+
+export interface ServiceDeskAttachmentItem {
+  id: string;
+  requestId: string;
+  uploadedByPersonId: string;
+  uploadedByName: string | null;
+  originalFilename: string;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
+  fileSize: number;
+  attachmentType: 'image' | 'document';
+  createdAt: string;
+  canDelete: boolean;
+}
+
+export interface ServiceDeskUpdateItem {
+  id: string;
+  requestId: string;
+  authorPersonId: string;
+  authorName: string;
+  updateType: ServiceDeskUpdateType;
+  message: string;
+  createdAt: string;
+}
+
+export interface ServiceDeskEventItem {
+  id: string;
+  requestId: string;
+  actorPersonId: string | null;
+  actorName: string | null;
+  eventType: ServiceDeskEventType;
+  fromValue: string | null;
+  toValue: string | null;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface ServiceDeskParticipantItem {
+  personId: string;
+  legalOriginalName: string;
+  addedByPersonId: string;
+  createdAt: string;
+}
+
+export interface ServiceDeskInternalNoteItem {
+  id: string;
+  requestId: string;
+  authorPersonId: string;
+  authorName: string;
+  note: string;
+  createdAt: string;
+}
+
+export interface ServiceDeskRequestDetail {
+  request: ServiceDeskRequestItem;
+  updates: ServiceDeskUpdateItem[];
+  events: ServiceDeskEventItem[];
+  participants: ServiceDeskParticipantItem[];
+}
+
+export interface ServiceDeskFeedItem {
+  requestCode: string;
+  category: ServiceDeskCategory;
+  block: 'A' | 'B' | 'COMMON';
+  locationArea: string;
+  status: ServiceDeskStatus;
+  publicSummary: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ServiceDeskStaffMember {
+  personId: string;
+  legalOriginalName: string;
+  roles: string[];
 }

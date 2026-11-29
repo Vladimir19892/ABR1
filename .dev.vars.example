@@ -1,0 +1,7 @@
+# Local Wrangler secrets template (copy to .dev.vars for local dev; never commit .dev.vars)
+# Secrets for later stages (Auth / Finance / Backup Workflows) will be added here
+# and configured in Cloudflare Dashboard -> Worker -> Settings -> Variables and Secrets.
+
+# Example future secrets (not required in Stage 1):
+# SESSION_PEPPER="replace-with-local-dev-random-hex"
+# D1_BACKUP_API_TOKEN=""

@@ -4,182 +4,197 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
 import { BrandMark } from '../common/BrandMark';
 
-export function AccountActivation() {
-  const { setAuthRoute, setPortalMode, setResidentRoute, showToast, people } = useAbr1();
-  const { t, format, formatNumber } = useTranslation();
+type ActivationErrorKey =
+  | 'errContactRequired'
+  | 'errTokenInvalid'
+  | 'errPassLength'
+  | 'errPassMismatch'
+  | 'rateLimited';
 
-  const [step, setStep] = useState<'verify' | 'password' | 'done'>('verify');
-  const [inviteCode, setInviteCode] = useState('ABR1-A8-2026');
-  const [contact, setContact] = useState('e.kovaleva@demo-abr1.tr');
+export function AccountActivation() {
+  const { setAuthRoute, setPortalMode, setResidentRoute, setManagementRoute, activateWithApi, showToast } =
+    useAbr1();
+  const { t } = useTranslation();
+
+  const [step, setStep] = useState<'form' | 'done'>('form');
+  const [inviteCode, setInviteCode] = useState('');
+  const [contact, setContact] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState('');
+  const [activatedIsManagementOnly, setActivatedIsManagementOnly] = useState(false);
+  const [errorKey, setErrorKey] = useState<ActivationErrorKey | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const owner = people.find((p) => p.id === 'P-1');
+  const errorMessage =
+    errorKey === 'rateLimited'
+      ? t.auth.rateLimited
+      : errorKey
+      ? t.auth.activation[errorKey]
+      : '';
 
-  const handleVerify = (e: React.FormEvent) => {
+  const handleActivate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (inviteCode.trim().toUpperCase() !== 'ABR1-A8-2026') {
-      setError(format(t.auth.activation.errInviteInvalid, { code: 'ABR1-A8-2026' }));
-      return;
-    }
     if (!contact.trim()) {
-      setError(t.auth.activation.errContactRequired);
+      setErrorKey('errContactRequired');
       return;
     }
-    setError('');
-    setStep('password');
-  };
-
-  const handleActivate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (password.length < 8) {
-      setError(t.auth.activation.errPassLength);
+    if (!inviteCode.trim()) {
+      setErrorKey('errTokenInvalid');
+      return;
+    }
+    if (password.length < 10) {
+      setErrorKey('errPassLength');
       return;
     }
     if (password !== confirmPassword) {
-      setError(t.auth.activation.errPassMismatch);
+      setErrorKey('errPassMismatch');
       return;
     }
-    setError('');
+
+    setErrorKey(null);
+    setSubmitting(true);
+    const res = await activateWithApi(contact.trim(), inviteCode.trim(), password);
+    setSubmitting(false);
+
+    if (!res.ok) {
+      if (res.status === 429) {
+        setErrorKey('rateLimited');
+      } else if (res.code === 'WEAK_PASSWORD') {
+        setErrorKey('errPassLength');
+      } else {
+        setErrorKey('errTokenInvalid');
+      }
+      return;
+    }
+
+    const hasResidentAccess =
+      res.user.apartments.length > 0 ||
+      res.user.roles.includes('PROPERTY_OWNER') ||
+      res.user.roles.includes('TENANT_RESIDENT');
+    setActivatedIsManagementOnly(!hasResidentAccess);
     setStep('done');
-    showToast(format(t.auth.activation.toastActivated, { apt: 'A-8' }));
+    showToast(t.auth.activation.toastActivated);
   };
 
   return (
-    <div className="min-h-screen bg-surface flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-md bg-surface-card border border-outline rounded-2xl p-6 sm:p-7 shadow-sm">
-        <div className="flex items-center justify-between mb-6">
+    <div className="min-h-screen bg-surface flex items-center justify-center p-4 sm:p-6 overflow-x-hidden">
+      <div className="w-full max-w-md min-w-0 bg-surface-card border border-outline rounded-2xl p-5 sm:p-7 shadow-sm text-start">
+        <div className="flex items-center justify-between gap-3 mb-6">
           <button
             type="button"
             onClick={() => setAuthRoute('login')}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
-            {t.auth.activation.backToLogin}
+            <ArrowLeft className="w-4 h-4 shrink-0 rtl:rotate-180" />
+            <span>{t.auth.activation.backToLogin}</span>
           </button>
           <BrandMark size={32} />
         </div>
 
-        {step === 'verify' && (
+        {step === 'form' && (
           <>
             <h1 className="text-xl font-bold text-primary">{t.auth.activation.step1Title}</h1>
             <p className="text-xs text-on-surface-muted mt-1">{t.auth.activation.step1Sub}</p>
 
-            {error && (
-              <div className="mt-4 p-3 rounded-lg bg-danger-surface text-danger text-xs font-medium">
-                {error}
+            <div className="mt-4 p-3.5 rounded-xl bg-accent-surface border border-outline flex items-start gap-2.5">
+              <ShieldCheck className="w-4 h-4 text-accent shrink-0 mt-0.5" />
+              <p className="text-xs text-on-accent-surface leading-relaxed text-start">
+                {t.auth.activation.managerTokenHint}
+              </p>
+            </div>
+
+            {errorMessage && (
+              <div
+                role="alert"
+                className="mt-4 p-3 rounded-lg bg-danger-surface text-danger text-xs font-medium text-start"
+              >
+                {errorMessage}
               </div>
             )}
 
-            <form onSubmit={handleVerify} className="mt-5 space-y-4">
+            <form onSubmit={handleActivate} noValidate className="mt-5 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-on-surface mb-1.5">
-                  {t.auth.activation.inviteCodeLabel}
-                </label>
-                <div className="relative">
-                  <KeyRound className="w-4 h-4 text-on-surface-muted absolute start-3.5 top-3" />
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value)}
-                    className="w-full ps-10 pe-3.5 py-2.5 rounded-xl border border-outline bg-surface font-mono text-sm text-primary uppercase text-start focus:outline-none focus:border-accent focus:bg-surface-card"
-                  />
-                </div>
-                <p className="text-[11px] text-on-surface-muted mt-1">
-                  {format(t.auth.activation.demoCodeHint, { apt: 'A-8' })}{' '}
-                  <bdi dir="ltr" className="font-mono font-semibold text-primary">
-                    ABR1-A8-2026
-                  </bdi>
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-on-surface mb-1.5">
+                <label
+                  htmlFor="activation-email"
+                  className="block text-xs font-semibold text-on-surface text-start mb-1.5"
+                >
                   {t.auth.activation.contactLabel}
                 </label>
                 <input
-                  type="text"
+                  id="activation-email"
+                  type="email"
+                  autoComplete="email"
                   dir="ltr"
                   value={contact}
                   onChange={(e) => setContact(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start focus:outline-none focus:border-accent focus:bg-surface-card"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-left focus:outline-none focus:border-accent focus:bg-surface-card"
                 />
               </div>
 
-              <button
-                type="submit"
-                className="w-full py-3 rounded-xl bg-primary hover:bg-secondary text-on-primary text-sm font-semibold transition-colors cursor-pointer"
-              >
-                {t.auth.activation.verifyBtn}
-              </button>
-            </form>
-          </>
-        )}
-
-        {step === 'password' && (
-          <>
-            <h1 className="text-xl font-bold text-primary">{t.auth.activation.step2Title}</h1>
-            <p className="text-xs text-on-surface-muted mt-1">{t.auth.activation.step2Sub}</p>
-
-            <div className="mt-4 p-3.5 rounded-xl bg-accent-surface border border-outline flex items-start gap-2.5">
-              <ShieldCheck className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-              <div className="text-xs">
-                <div className="font-bold text-primary">
-                  {format(t.auth.activation.boundAptInfo, {
-                    apt: 'A-8',
-                    block: 'A',
-                    floor: formatNumber(2),
-                  })}
-                </div>
-                <div className="text-on-surface-muted mt-0.5">
-                  {format(t.auth.activation.boundOwnerInfo, {
-                    name: owner?.fullName ?? 'Elena Kovaleva',
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {error && (
-              <div className="mt-4 p-3 rounded-lg bg-danger-surface text-danger text-xs font-medium">
-                {error}
-              </div>
-            )}
-
-            <form onSubmit={handleActivate} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-on-surface mb-1.5">
-                  {t.auth.activation.newPasswordLabel}
+                <label
+                  htmlFor="activation-token"
+                  className="block text-xs font-semibold text-on-surface text-start mb-1.5"
+                >
+                  {t.auth.activation.inviteCodeLabel}
                 </label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-on-surface-muted absolute start-3.5 top-3" />
+                <div className="flex items-center w-full rounded-xl border border-outline bg-surface focus-within:border-accent focus-within:bg-surface-card transition-colors overflow-hidden">
+                  <KeyRound className="w-4 h-4 text-on-surface-muted ms-3.5 shrink-0" />
                   <input
-                    type="password"
+                    id="activation-token"
+                    type="text"
+                    autoComplete="one-time-code"
                     dir="ltr"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full ps-10 pe-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start focus:outline-none focus:border-accent focus:bg-surface-card"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    className="flex-1 min-w-0 px-3 py-2.5 bg-transparent font-mono text-sm text-primary uppercase text-left focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-on-surface mb-1.5">
+                <label
+                  htmlFor="activation-password"
+                  className="block text-xs font-semibold text-on-surface text-start mb-1.5"
+                >
+                  {t.auth.activation.newPasswordLabel}
+                </label>
+                <div className="flex items-center w-full rounded-xl border border-outline bg-surface focus-within:border-accent focus-within:bg-surface-card transition-colors overflow-hidden">
+                  <Lock className="w-4 h-4 text-on-surface-muted ms-3.5 shrink-0" />
+                  <input
+                    id="activation-password"
+                    type="password"
+                    autoComplete="new-password"
+                    dir="ltr"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="flex-1 min-w-0 px-3 py-2.5 bg-transparent text-sm text-primary text-left focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="activation-confirm-password"
+                  className="block text-xs font-semibold text-on-surface text-start mb-1.5"
+                >
                   {t.auth.activation.confirmPasswordLabel}
                 </label>
                 <input
+                  id="activation-confirm-password"
                   type="password"
+                  autoComplete="new-password"
                   dir="ltr"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start focus:outline-none focus:border-accent focus:bg-surface-card"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-left focus:outline-none focus:border-accent focus:bg-surface-card"
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-primary hover:bg-secondary text-on-primary text-sm font-semibold transition-colors cursor-pointer"
+                disabled={submitting}
+                className="w-full py-3 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-sm font-semibold transition-colors cursor-pointer"
               >
                 {t.auth.activation.finishBtn}
               </button>
@@ -193,14 +208,17 @@ export function AccountActivation() {
               <CheckCircle2 className="w-6 h-6" />
             </div>
             <h1 className="text-xl font-bold text-primary mt-4">{t.auth.activation.doneTitle}</h1>
-            <p className="text-sm text-on-surface-muted mt-2">
-              {format(t.auth.activation.doneSub, { apt: 'A-8' })}
-            </p>
+            <p className="text-sm text-on-surface-muted mt-2">{t.auth.activation.doneSub}</p>
             <button
               type="button"
               onClick={() => {
-                setPortalMode('resident');
-                setResidentRoute('home');
+                if (activatedIsManagementOnly) {
+                  setManagementRoute('overview');
+                  setPortalMode('management');
+                } else {
+                  setResidentRoute('home');
+                  setPortalMode('resident');
+                }
               }}
               className="mt-6 w-full py-3 rounded-xl bg-primary hover:bg-secondary text-on-primary text-sm font-semibold transition-colors cursor-pointer"
             >

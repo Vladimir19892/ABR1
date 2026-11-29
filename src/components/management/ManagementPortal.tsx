@@ -1,3 +1,5 @@
+import { ShieldAlert } from 'lucide-react';
+import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
 import { AnnouncementsCenter } from './AnnouncementsCenter';
 import { ApartmentDetails } from './ApartmentDetails';
@@ -13,9 +15,30 @@ import { ManagementSettings } from './ManagementSettings';
 import { ResidentsManagement } from './ResidentsManagement';
 
 export function ManagementPortal() {
-  const { managementRoute } = useAbr1();
+  const { managementRoute, authUser, hasServiceDeskAccess } = useAbr1();
+  const { t } = useTranslation();
+
+  const isManager = Boolean(authUser?.roles.includes('MANAGER'));
+  const isAccountant = Boolean(authUser?.roles.includes('ACCOUNTANT'));
+  const isStaff = Boolean(authUser?.roles.includes('MAINTENANCE_STAFF'));
+  const isStaffOnly = isStaff && !isManager && !isAccountant;
+  const canOpenServiceDesk = hasServiceDeskAccess && (isManager || isStaff);
+
+  const renderUnauthorizedDesk = () => (
+    <div className="bg-surface-card border border-outline rounded-2xl p-8 text-center max-w-lg mx-auto my-8">
+      <ShieldAlert className="w-8 h-8 text-danger mx-auto mb-3" />
+      <h2 className="text-base font-bold text-primary">{t.serviceDesk.management.noDeskAccessTitle}</h2>
+      <p className="text-xs text-on-surface-muted mt-1.5 leading-relaxed">
+        {t.serviceDesk.management.noDeskAccessBody}
+      </p>
+    </div>
+  );
 
   const renderScreen = () => {
+    if (isStaffOnly && managementRoute !== 'maintenance' && managementRoute !== 'maintenance-details') {
+      return <MaintenanceServiceDesk />;
+    }
+
     switch (managementRoute) {
       case 'overview':
         return <ManagementOverview />;
@@ -32,9 +55,9 @@ export function ManagementPortal() {
       case 'finances-expenses':
         return <FinancialManagement />;
       case 'maintenance':
-        return <MaintenanceServiceDesk />;
+        return canOpenServiceDesk ? <MaintenanceServiceDesk /> : renderUnauthorizedDesk();
       case 'maintenance-details':
-        return <MaintenanceRequestManagement />;
+        return canOpenServiceDesk ? <MaintenanceRequestManagement /> : renderUnauthorizedDesk();
       case 'announcements':
         return <AnnouncementsCenter />;
       case 'documents':
@@ -44,7 +67,7 @@ export function ManagementPortal() {
       case 'settings':
         return <ManagementSettings />;
       default:
-        return <ManagementOverview />;
+        return isStaffOnly ? <MaintenanceServiceDesk /> : <ManagementOverview />;
     }
   };
 

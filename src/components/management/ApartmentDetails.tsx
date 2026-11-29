@@ -4,7 +4,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
 import { OccupancyStatus } from '../../types/abr1';
 import { Modal } from '../common/Modal';
-import { RequestStatusLabel } from '../common/StatusLabel';
+import { ServiceDeskStatusLabel } from '../common/StatusLabel';
 import { getCurrentPeriodKey } from '../../utils/formatters';
 
 const OCCUPANCY_OPTIONS: OccupancyStatus[] = [
@@ -21,7 +21,8 @@ export function ApartmentDetails() {
     selectedAdminApartmentId,
     transactions,
     people,
-    requests,
+    serviceDeskRequests,
+    hasServiceDeskAccess,
     documents,
     setManagementRoute,
     setSelectedRequestId,
@@ -39,7 +40,6 @@ export function ApartmentDetails() {
     formatNumber,
     tDomain,
     localizeTx,
-    localizeReq,
     localizeDoc,
   } = useTranslation();
 
@@ -54,7 +54,9 @@ export function ApartmentDetails() {
 
   const aptTxs = transactions.filter((item) => item.apartmentId === apt.id);
   const aptPeople = people.filter((p) => p.apartments.includes(apt.id));
-  const aptReqs = requests.filter((r) => r.apartmentId === apt.id);
+  const aptReqs = hasServiceDeskAccess
+    ? serviceDeskRequests.filter((r) => r.apartmentId === apt.id)
+    : [];
   const aptDocs = documents.filter(
     (d) => d.visibility === 'Все жильцы' || d.visibility === 'Собственники' || d.visibility === `Блок ${apt.block}`
   );
@@ -312,33 +314,34 @@ export function ApartmentDetails() {
 
       {tab === 'requests' && (
         <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline">
-          {aptReqs.length === 0 ? (
+          {!hasServiceDeskAccess ? (
+            <div className="p-6 text-center text-xs text-on-surface-muted">
+              {t.serviceDesk.management.noDeskAccessBody}
+            </div>
+          ) : aptReqs.length === 0 ? (
             <div className="p-6 text-center text-xs text-on-surface-muted">
               {format(t.management.aptDetails.noRequests, { apt: apt.id })}
             </div>
           ) : (
-            aptReqs.map((r) => {
-              const rLoc = localizeReq(r);
-              return (
-                <button
-                  key={r.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedRequestId(r.id);
-                    setManagementRoute('maintenance-details');
-                  }}
-                  className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer"
-                >
-                  <div>
-                    <div className="text-xs font-mono text-on-surface-muted tabular-nums">
-                      <bdi dir="ltr">{r.id}</bdi> · {formatDateTime(r.createdAt)}
-                    </div>
-                    <div className="text-sm font-bold text-primary mt-0.5">{rLoc.title}</div>
+            aptReqs.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => {
+                  setSelectedRequestId(r.id);
+                  setManagementRoute('maintenance-details');
+                }}
+                className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer"
+              >
+                <div>
+                  <div className="text-xs font-mono text-on-surface-muted tabular-nums">
+                    <bdi dir="ltr">{r.requestCode}</bdi> · {formatDateTime(r.createdAt)}
                   </div>
-                  <RequestStatusLabel status={r.status} />
-                </button>
-              );
-            })
+                  <div className="text-sm font-bold text-primary mt-0.5">{r.title}</div>
+                </div>
+                <ServiceDeskStatusLabel status={r.status} />
+              </button>
+            ))
           )}
         </div>
       )}

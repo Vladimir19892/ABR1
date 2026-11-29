@@ -27,12 +27,13 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
     setResidentRoute,
     setPortalMode,
     activeApartmentId,
-    people,
+    authUser,
+    canAccessManagement,
     announcements,
   } = useAbr1();
 
-  const { t, lang, setLanguage, format } = useTranslation();
-  const resident = people.find((p) => p.id === 'P-1');
+  const { t, lang, setLanguage } = useTranslation();
+  const displayName = authUser?.legalOriginalName ?? activeApartmentId;
   const unreadCount = announcements.filter(
     (a) => a.status === 'Опубликовано' && (a.audience === 'Все жильцы' || a.audience === 'Блок A') && !a.readByResident
   ).length;
@@ -150,15 +151,17 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => setPortalMode('management')}
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary transition-colors cursor-pointer whitespace-nowrap"
-              title={t.nav.switchToManagementTitle}
-            >
-              <Building2 className="w-3.5 h-3.5 text-secondary shrink-0" />
-              <span>{t.common.managementConsoleShort}</span>
-            </button>
+            {canAccessManagement && (
+              <button
+                type="button"
+                onClick={() => setPortalMode('management')}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary transition-colors cursor-pointer whitespace-nowrap"
+                title={t.nav.switchToManagementTitle}
+              >
+                <Building2 className="w-3.5 h-3.5 text-secondary shrink-0" />
+                <span>{t.common.managementConsoleShort}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -166,7 +169,7 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
               className="w-8 h-8 rounded-full bg-primary text-on-primary text-xs font-bold flex items-center justify-center cursor-pointer shrink-0"
               aria-label={t.nav.profileAria}
             >
-              {getInitials(resident?.fullName ?? 'Elena Kovaleva')}
+              {getInitials(displayName)}
             </button>
           </div>
         </div>

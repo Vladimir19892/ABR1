@@ -1,0 +1,110 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "abr1-portal-local",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-11-28",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "limits": {
+    "cpu_ms": 30000
+  },
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true
+    }
+  },
+  "vars": {
+    "APP_ENV": "local",
+    "COMPLEX_ID": "abr1",
+    "COMPLEX_NAME": "Alanya Beach Resort 1",
+    "API_VERSION": "v1",
+    "DEFAULT_TIMEZONE": "Europe/Istanbul",
+    "SUPPORTED_LANGUAGES": "ru,tr,en,uk,fa,bs"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "abr1-local",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+      "migrations_table": "d1_migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "ATTACHMENTS_BUCKET",
+      "bucket_name": "abr1-attachments-local"
+    }
+  ],
+  "env": {
+    "staging": {
+      "name": "abr1-portal-staging",
+      "workers_dev": true,
+      "preview_urls": true,
+      "limits": {
+        "cpu_ms": 30000
+      },
+      "vars": {
+        "APP_ENV": "staging",
+        "COMPLEX_ID": "abr1",
+        "COMPLEX_NAME": "Alanya Beach Resort 1",
+        "API_VERSION": "v1",
+        "DEFAULT_TIMEZONE": "Europe/Istanbul",
+        "SUPPORTED_LANGUAGES": "ru,tr,en,uk,fa,bs"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "abr1-staging",
+          "database_id": "REPLACE_WITH_STAGING_D1_DATABASE_ID",
+          "migrations_dir": "migrations",
+          "migrations_table": "d1_migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "ATTACHMENTS_BUCKET",
+          "bucket_name": "abr1-attachments-staging"
+        }
+      ]
+    },
+    "production": {
+      "name": "abr1-portal-production",
+      "workers_dev": false,
+      "preview_urls": false,
+      "limits": {
+        "cpu_ms": 30000
+      },
+      "vars": {
+        "APP_ENV": "production",
+        "COMPLEX_ID": "abr1",
+        "COMPLEX_NAME": "Alanya Beach Resort 1",
+        "API_VERSION": "v1",
+        "DEFAULT_TIMEZONE": "Europe/Istanbul",
+        "SUPPORTED_LANGUAGES": "ru,tr,en,uk,fa,bs"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "abr1-production",
+          "database_id": "REPLACE_WITH_PRODUCTION_D1_DATABASE_ID",
+          "migrations_dir": "migrations",
+          "migrations_table": "d1_migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "ATTACHMENTS_BUCKET",
+          "bucket_name": "abr1-attachments-production"
+        }
+      ]
+    }
+  }
+}

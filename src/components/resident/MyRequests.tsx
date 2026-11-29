@@ -1,203 +1,424 @@
-import { useMemo, useState } from 'react';
-import { ArrowRight, PlusCircle, Search, Wrench } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Globe,
+  Lock,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  Users,
+  Wrench,
+} from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
+import { getOperationalFeed } from '../../services/serviceDeskApi';
 import { useAbr1 } from '../../store/abr1Store';
-import { PriorityLabel, RequestStatusLabel } from '../common/StatusLabel';
+import {
+  ServiceDeskCategory,
+  ServiceDeskFeedItem,
+  ServiceDeskLocationArea,
+  ServiceDeskStatus,
+} from '../../types/abr1';
+import { ServiceDeskPriorityLabel, ServiceDeskStatusLabel } from '../common/StatusLabel';
 
-const REQUEST_CATEGORIES = ['Сантехника', 'Электрика', 'Лифты', 'Бассейн', 'Общие зоны'] as const;
+const CATEGORIES: ServiceDeskCategory[] = [
+  'plumbing',
+  'electrical',
+  'elevator',
+  'pool',
+  'cleaning',
+  'garden_territory',
+  'pest_control',
+  'building_structural',
+  'other',
+];
+
+const STATUSES: ServiceDeskStatus[] = [
+  'NEW',
+  'ACCEPTED',
+  'IN_PROGRESS',
+  'WAITING',
+  'RESOLVED',
+  'CLOSED',
+  'CANCELLED',
+];
 
 export function MyRequests() {
-  const { requests, activeApartmentId, setSelectedRequestId, setResidentRoute } = useAbr1();
-  const { t, format, formatDateTime, formatMonthYear, tDomain, localizeReq } = useTranslation();
+  const {
+    serviceDeskRequests,
+    serviceDeskLoading,
+    serviceDeskError,
+    hasServiceDeskAccess,
+    refreshServiceDeskRequests,
+    handleApiUnauthorized,
+    setResidentRoute,
+    setSelectedRequestId,
+  } = useAbr1();
 
-  const [tab, setTab] = useState<'active' | 'completed' | 'all'>('active');
+  const { t, formatDateTime } = useTranslation();
+
+  const [tab, setTab] = useState<'my' | 'feed'>('my');
+  const [statusFilter, setStatusFilter] = useState<ServiceDeskStatus | ''>('');
+  const [categoryFilter, setCategoryFilter] = useState<ServiceDeskCategory | ''>('');
+  const [blockFilter, setBlockFilter] = useState<'A' | 'B' | 'COMMON' | ''>('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('Все');
-  const [periodFilter, setPeriodFilter] = useState('all');
 
-  const availablePeriods = useMemo(() => {
-    const keys = new Set<string>();
-    for (const r of requests) {
-      if (r.apartmentId === activeApartmentId && /^\d{4}-\d{2}$/.test(r.periodKey)) {
-        keys.add(r.periodKey);
+  const [feedItems, setFeedItems] = useState<ServiceDeskFeedItem[]>([]);
+  const [feedLoading, setFeedLoading] = useState(false);
+  const [feedError, setFeedError] = useState<string | null>(null);
+
+  const loadFeed = async (category: ServiceDeskCategory | '', block: 'A' | 'B' | 'COMMON' | '') => {
+    setFeedLoading(true);
+    setFeedError(null);
+    const res = await getOperationalFeed({ category, block });
+    if (!res.ok) {
+      if (res.status === 401) {
+        setFeedLoading(false);
+        handleApiUnauthorized();
+        return;
       }
+      setFeedError(res.message || t.serviceDesk.resident.loadError);
+      setFeedLoading(false);
+      return;
     }
-    return Array.from(keys).sort((a, b) => b.localeCompare(a));
-  }, [requests, activeApartmentId]);
+    setFeedItems(res.data.items);
+    setFeedLoading(false);
+  };
 
-  const aptRequests = useMemo(() => {
-    return requests
-      .filter((r) => r.apartmentId === activeApartmentId)
-      .filter((r) => {
-        if (tab === 'active') {
-          return r.status !== 'Выполнена' && r.status !== 'Закрыта' && r.status !== 'Отменена';
-        }
-        if (tab === 'completed') {
-          return r.status === 'Выполнена' || r.status === 'Закрыта' || r.status === 'Отменена';
-        }
-        return true;
-      })
-      .filter((r) => (categoryFilter === 'Все' ? true : r.category === categoryFilter))
-      .filter((r) => (periodFilter === 'all' ? true : r.periodKey === periodFilter))
-      .filter((r) => {
-        if (!searchQuery.trim()) return true;
-        const q = searchQuery.toLowerCase();
-        const loc = localizeReq(r);
-        return (
-          loc.title.toLowerCase().includes(q) ||
-          loc.description.toLowerCase().includes(q) ||
-          r.title.toLowerCase().includes(q) ||
-          r.id.toLowerCase().includes(q) ||
-          r.description.toLowerCase().includes(q)
-        );
-      });
-  }, [requests, activeApartmentId, tab, categoryFilter, periodFilter, searchQuery, localizeReq]);
+  useEffect(() => {
+    if (tab === 'feed' && hasServiceDeskAccess) {
+      void loadFeed(categoryFilter, blockFilter);
+    }
+  }, [tab, categoryFilter, blockFilter, hasServiceDeskAccess]);
+
+  const filteredRequests = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return serviceDeskRequests.filter((r) => {
+      if (statusFilter && r.status !== statusFilter) return false;
+      if (categoryFilter && r.category !== categoryFilter) return false;
+      if (blockFilter && r.block !== blockFilter) return false;
+      if (!q) return true;
+      return (
+        r.requestCode.toLowerCase().includes(q) ||
+        r.title.toLowerCase().includes(q) ||
+        r.description.toLowerCase().includes(q) ||
+        (r.apartmentId ?? '').toLowerCase().includes(q) ||
+        (r.locationDetail ?? '').toLowerCase().includes(q)
+      );
+    });
+  }, [serviceDeskRequests, statusFilter, categoryFilter, blockFilter, searchQuery]);
+
+  const localizeLoc = (area: string): string => {
+    const dict = t.serviceDesk.locations as Record<string, string>;
+    return dict[area] ?? area;
+  };
+
+  const localizeBlock = (block: 'A' | 'B' | 'COMMON' | null): string => {
+    if (block === 'A') return t.serviceDesk.locations.blockA;
+    if (block === 'B') return t.serviceDesk.locations.blockB;
+    return t.serviceDesk.locations.common;
+  };
+
+  if (!hasServiceDeskAccess) {
+    return (
+      <div className="bg-surface-card border border-outline rounded-2xl p-8 text-center max-w-lg mx-auto my-8">
+        <ShieldAlert className="w-8 h-8 text-danger mx-auto mb-3" />
+        <h2 className="text-base font-bold text-primary">{t.serviceDesk.management.noDeskAccessTitle}</h2>
+        <p className="text-xs text-on-surface-muted mt-1.5 leading-relaxed">
+          {t.serviceDesk.management.noDeskAccessBody}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-primary">
-            {format(t.requests.title, { apt: activeApartmentId })}
-          </h1>
-          <p className="text-xs text-on-surface-muted mt-0.5">{t.requests.subtitle}</p>
+          <h1 className="text-xl font-bold text-primary">{t.serviceDesk.resident.title}</h1>
+          <p className="text-xs text-on-surface-muted mt-0.5">{t.serviceDesk.resident.subtitle}</p>
         </div>
+
         <button
           type="button"
           onClick={() => setResidentRoute('create-request')}
-          className="px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+          className="self-start px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
         >
-          <PlusCircle className="w-4 h-4" />
-          {t.requests.createBtn}
+          <Plus className="w-4 h-4" />
+          {t.serviceDesk.resident.createBtn}
         </button>
       </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(
-          [
-            { id: 'active', label: t.requests.tabActive },
-            { id: 'completed', label: t.requests.tabCompleted },
-            { id: 'all', label: t.requests.tabAll },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
-              tab === item.id
-                ? 'bg-primary text-on-primary'
-                : 'bg-surface-card border border-outline text-on-surface-muted hover:text-primary'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      {/* Tabs + Filters */}
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTab('my')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                tab === 'my'
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-surface border border-outline text-on-surface-muted hover:text-primary'
+              }`}
+            >
+              <Lock className="w-3.5 h-3.5" />
+              {t.serviceDesk.resident.tabMyRequests}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('feed')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                tab === 'feed'
+                  ? 'bg-primary text-on-primary'
+                  : 'bg-surface border border-outline text-on-surface-muted hover:text-primary'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              {t.serviceDesk.resident.tabOperationalFeed}
+            </button>
+          </div>
 
-      {/* Search & Filters */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-12 gap-3">
-        <div className="sm:col-span-6 relative">
-          <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t.requests.searchPlaceholder}
-            className="w-full ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
-          />
+          <button
+            type="button"
+            onClick={() => {
+              if (tab === 'my') {
+                void refreshServiceDeskRequests();
+              } else {
+                void loadFeed(categoryFilter, blockFilter);
+              }
+            }}
+            className="px-3 py-1.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${(serviceDeskLoading || feedLoading) ? 'animate-spin' : ''}`} />
+            {t.serviceDesk.resident.retryBtn}
+          </button>
         </div>
-        <div className="sm:col-span-3">
+
+        <div className="flex flex-col sm:flex-row gap-2.5 flex-wrap">
+          {tab === 'my' && (
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.serviceDesk.resident.searchPlaceholder}
+                className="w-full ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs sm:text-sm text-primary focus:outline-none focus:border-accent"
+              />
+            </div>
+          )}
+
+          {tab === 'my' && (
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as ServiceDeskStatus | '')}
+              className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+            >
+              <option value="">{t.serviceDesk.resident.filterAllStatuses}</option>
+              {STATUSES.map((st) => (
+                <option key={st} value={st}>
+                  {t.serviceDesk.statuses[st]}
+                </option>
+              ))}
+            </select>
+          )}
+
           <select
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            aria-label={t.common.category}
-            className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary focus:outline-none focus:border-accent"
+            onChange={(e) => setCategoryFilter(e.target.value as ServiceDeskCategory | '')}
+            className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
           >
-            <option value="Все">{t.common.allCategories}</option>
-            {REQUEST_CATEGORIES.map((cat) => (
+            <option value="">{t.serviceDesk.resident.filterAllCategories}</option>
+            {CATEGORIES.map((cat) => (
               <option key={cat} value={cat}>
-                {tDomain('requestCategory', cat)}
+                {t.serviceDesk.categories[cat]}
               </option>
             ))}
           </select>
-        </div>
-        <div className="sm:col-span-3">
+
           <select
-            value={periodFilter}
-            onChange={(e) => setPeriodFilter(e.target.value)}
-            aria-label={t.common.period}
-            className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary focus:outline-none focus:border-accent"
+            value={blockFilter}
+            onChange={(e) => setBlockFilter(e.target.value as 'A' | 'B' | 'COMMON' | '')}
+            className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
           >
-            <option value="all">{t.requests.allDates}</option>
-            {availablePeriods.map((key) => (
-              <option key={key} value={key}>
-                {formatMonthYear(key)}
-              </option>
-            ))}
+            <option value="">{t.serviceDesk.resident.filterAllBlocks}</option>
+            <option value="A">{t.serviceDesk.locations.blockA}</option>
+            <option value="B">{t.serviceDesk.locations.blockB}</option>
+            <option value="COMMON">{t.serviceDesk.locations.common}</option>
           </select>
         </div>
       </div>
 
-      {/* Cards */}
-      <div className="space-y-3">
-        {aptRequests.length === 0 ? (
-          <div className="bg-surface-card border border-outline rounded-2xl p-8 text-center">
-            <Wrench className="w-8 h-8 text-on-surface-muted mx-auto mb-2" />
-            <div className="text-sm font-semibold text-primary">{t.requests.emptyTitle}</div>
-            <p className="text-xs text-on-surface-muted mt-1">{t.requests.emptySub}</p>
-          </div>
-        ) : (
-          aptRequests.map((req) => {
-            const loc = localizeReq(req);
-            return (
+      {/* Tab 1: My Private & Shared Requests */}
+      {tab === 'my' && (
+        <>
+          {serviceDeskLoading && serviceDeskRequests.length === 0 ? (
+            <div className="bg-surface-card border border-outline rounded-2xl p-8 text-center text-xs text-on-surface-muted">
+              {t.serviceDesk.resident.loading}
+            </div>
+          ) : serviceDeskError ? (
+            <div className="bg-danger-surface/60 border border-danger/30 rounded-2xl p-6 text-center space-y-3">
+              <AlertCircle className="w-6 h-6 text-danger mx-auto" />
+              <div className="text-sm font-bold text-primary">{t.serviceDesk.resident.loadError}</div>
+              <div className="text-xs text-on-surface-muted">{serviceDeskError}</div>
               <button
-                key={req.id}
                 type="button"
-                onClick={() => {
-                  setSelectedRequestId(req.id);
-                  setResidentRoute('request-details');
-                }}
-                className="w-full bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 sm:p-5 text-start transition-colors cursor-pointer"
+                onClick={() => void refreshServiceDeskRequests()}
+                className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 text-xs text-on-surface-muted tabular-nums">
-                    <span className="font-mono font-bold text-primary">
-                      <bdi dir="ltr">{req.id}</bdi>
-                    </span>
-                    <span>·</span>
-                    <span>{loc.category}</span>
-                    <span>·</span>
-                    <span>{formatDateTime(req.createdAt)}</span>
-                  </div>
-                  <RequestStatusLabel status={req.status} />
-                </div>
-
-                <h2 className="text-base font-bold text-primary mt-2">{loc.title}</h2>
-                <p className="text-xs text-on-surface-muted mt-1 line-clamp-2 leading-relaxed">
-                  {loc.description}
-                </p>
-
-                <div className="mt-3 pt-3 border-t border-outline flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-3">
-                    <span className="text-on-surface-muted">
-                      {t.requests.assigneePrefix}{' '}
-                      <span className="font-semibold text-primary">{loc.assignee}</span>
-                    </span>
-                    <span>·</span>
-                    <PriorityLabel priority={req.priority} />
-                  </div>
-                  <span className="inline-flex items-center gap-1 font-semibold text-secondary">
-                    {t.requests.openLabel}
-                    <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-                  </span>
-                </div>
+                {t.serviceDesk.resident.retryBtn}
               </button>
-            );
-          })
-        )}
-      </div>
+            </div>
+          ) : filteredRequests.length === 0 ? (
+            <div className="bg-surface-card border border-outline rounded-2xl p-10 text-center">
+              <Wrench className="w-8 h-8 text-on-surface-muted mx-auto mb-2" />
+              <div className="text-sm font-bold text-primary">{t.serviceDesk.resident.myEmptyTitle}</div>
+              <p className="text-xs text-on-surface-muted mt-1">{t.serviceDesk.resident.myEmptySub}</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {filteredRequests.map((req) => (
+                <button
+                  key={req.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedRequestId(req.id);
+                    setResidentRoute('request-details');
+                  }}
+                  className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 text-start transition-colors cursor-pointer flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-bold text-secondary tabular-nums">
+                        <bdi dir="ltr">{req.requestCode}</bdi>
+                      </span>
+                      <ServiceDeskStatusLabel status={req.status} />
+                    </div>
+
+                    <h2 className="text-sm sm:text-base font-bold text-primary mt-2 line-clamp-1">
+                      {req.title}
+                    </h2>
+                    <p className="text-xs text-on-surface-muted mt-1 line-clamp-2 leading-relaxed">
+                      {req.description}
+                    </p>
+
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      {!req.permissions.isAuthor && req.permissions.isParticipant && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-accent-surface text-secondary text-[11px] font-semibold">
+                          <Users className="w-3 h-3" />
+                          {t.serviceDesk.resident.sharedParticipantBadge}
+                        </span>
+                      )}
+                      {req.isSensitive && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-warning-surface text-warning-text text-[11px] font-semibold">
+                          <Lock className="w-3 h-3" />
+                          {t.serviceDesk.resident.sensitiveBadge}
+                        </span>
+                      )}
+                      {req.visibilityScope === 'COMPLEX_OPERATIONAL_FEED' && !req.isSensitive && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-success-surface text-success text-[11px] font-semibold">
+                          <Globe className="w-3 h-3" />
+                          {t.serviceDesk.resident.publicFeedBadge}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-outline flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>{t.serviceDesk.categories[req.category]}</span>
+                      <span>·</span>
+                      <span>
+                        {req.apartmentId ? (
+                          <>
+                            {t.common.aptShort} <bdi dir="ltr">{req.apartmentId}</bdi>
+                          </>
+                        ) : (
+                          localizeLoc(req.locationArea as ServiceDeskLocationArea)
+                        )}
+                      </span>
+                      <span>·</span>
+                      <ServiceDeskPriorityLabel priority={req.priority} />
+                    </div>
+                    <span className="text-[11px]">
+                      {req.assignedName
+                        ? `${t.serviceDesk.resident.assignedPrefix} ${req.assignedName}`
+                        : formatDateTime(req.createdAt)}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Tab 2: Anonymized Complex Operational Feed */}
+      {tab === 'feed' && (
+        <div className="space-y-4">
+          <div className="bg-accent-surface/50 border border-outline rounded-2xl p-4 flex items-start gap-3">
+            <Globe className="w-5 h-5 text-secondary shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-xs sm:text-sm font-bold text-primary">
+                {t.serviceDesk.resident.feedNoticeTitle}
+              </h2>
+              <p className="text-xs text-on-surface-muted mt-1 leading-relaxed">
+                {t.serviceDesk.resident.feedNoticeBody}
+              </p>
+            </div>
+          </div>
+
+          {feedLoading ? (
+            <div className="bg-surface-card border border-outline rounded-2xl p-8 text-center text-xs text-on-surface-muted">
+              {t.serviceDesk.resident.loading}
+            </div>
+          ) : feedError ? (
+            <div className="bg-danger-surface/60 border border-danger/30 rounded-2xl p-6 text-center space-y-2">
+              <div className="text-sm font-bold text-primary">{t.serviceDesk.resident.loadError}</div>
+              <div className="text-xs text-on-surface-muted">{feedError}</div>
+            </div>
+          ) : feedItems.length === 0 ? (
+            <div className="bg-surface-card border border-outline rounded-2xl p-10 text-center">
+              <Globe className="w-8 h-8 text-on-surface-muted mx-auto mb-2" />
+              <div className="text-sm font-bold text-primary">{t.serviceDesk.resident.feedEmptyTitle}</div>
+              <p className="text-xs text-on-surface-muted mt-1">{t.serviceDesk.resident.feedEmptySub}</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {feedItems.map((item) => (
+                <article
+                  key={item.requestCode}
+                  className="bg-surface-card border border-outline rounded-2xl p-4 flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-bold text-secondary tabular-nums">
+                        <bdi dir="ltr">{item.requestCode}</bdi>
+                      </span>
+                      <ServiceDeskStatusLabel status={item.status} />
+                    </div>
+                    <p className="text-sm font-semibold text-primary mt-2 leading-relaxed">
+                      {item.publicSummary}
+                    </p>
+                  </div>
+
+                  <div className="pt-3 border-t border-outline flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span>{t.serviceDesk.categories[item.category]}</span>
+                      <span>·</span>
+                      <span>{localizeBlock(item.block)}</span>
+                      <span>·</span>
+                      <span>{localizeLoc(item.locationArea)}</span>
+                    </div>
+                    <span className="text-[11px]">{formatDateTime(item.updatedAt)}</span>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

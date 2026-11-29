@@ -1,323 +1,536 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   ArrowLeft,
-  Camera,
   CheckCircle2,
   Clock,
-  FileEdit,
+  Globe,
+  Lock,
+  MessageSquare,
+  Paperclip,
   RotateCcw,
   Send,
+  ShieldAlert,
+  Users,
   XCircle,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
+import {
+  getServiceDeskRequestDetail,
+  patchServiceDeskRequest,
+  postServiceDeskUpdate,
+} from '../../services/serviceDeskApi';
 import { useAbr1 } from '../../store/abr1Store';
-import { Modal } from '../common/Modal';
-import { SafeImage } from '../common/SafeImage';
-import { PriorityLabel, RequestStatusLabel } from '../common/StatusLabel';
+import {
+  ServiceDeskEventItem,
+  ServiceDeskPriority,
+  ServiceDeskRequestDetail,
+  ServiceDeskStatus,
+} from '../../types/abr1';
+import { ServiceDeskPriorityLabel, ServiceDeskStatusLabel } from '../common/StatusLabel';
+import {
+  MAX_CLIENT_ATTACHMENTS,
+  RequestAttachmentsPanel,
+} from '../common/RequestAttachmentsPanel';
 
 export function MaintenanceRequestDetails() {
   const {
-    requests,
     selectedRequestId,
-    activeApartmentId,
     setResidentRoute,
-    sendRequestMessage,
-    addRequestPhoto,
-    appendRequestDescription,
-    cancelRequest,
-    confirmRequestResolution,
-    reopenRequest,
+    refreshServiceDeskRequests,
+    handleApiUnauthorized,
+    showToast,
   } = useAbr1();
 
-  const {
-    t,
-    format,
-    formatDateTime,
-    formatNumber,
-    localizeReq,
-    localizeStep,
-    localizeMsg,
-  } = useTranslation();
+  const { t, format, formatDateTime, formatNumber } = useTranslation();
 
-  const req =
-    requests.find((r) => r.id === selectedRequestId) ??
-    requests.find((r) => r.apartmentId === activeApartmentId) ??
-    requests[0];
+  const [detail, setDetail] = useState<ServiceDeskRequestDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [errorCode, setErrorCode] = useState<'none' | 'forbidden' | 'not_found' | 'other'>('none');
+  const [errorMsg, setErrorMsg] = useState('');
 
   const [msgText, setMsgText] = useState('');
-  const [appendOpen, setAppendOpen] = useState(false);
-  const [extraText, setExtraText] = useState('');
+  const [sendingMsg, setSendingMsg] = useState(false);
+  const [mutatingStatus, setMutatingStatus] = useState(false);
 
-  if (!req) return null;
-
-  const loc = localizeReq(req);
-  const isCompletedReview = req.status === 'Выполнена';
-  const canModify = req.status !== 'Закрыта' && req.status !== 'Отменена';
-
-  const handleSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!msgText.trim()) return;
-    sendRequestMessage(req.id, 'resident', msgText.trim());
-    setMsgText('');
+  const loadDetail = async (id: string) => {
+    if (!id) {
+      setLoading(false);
+      setErrorCode('not_found');
+      return;
+    }
+    setLoading(true);
+    setErrorCode('none');
+    setErrorMsg('');
+    const res = await getServiceDeskRequestDetail(id);
+    if (!res.ok) {
+      if (res.status === 401) {
+        setLoading(false);
+        handleApiUnauthorized();
+        return;
+      }
+      if (res.status === 403) {
+        setErrorCode('forbidden');
+      } else if (res.status === 404) {
+        setErrorCode('not_found');
+      } else {
+        setErrorCode('other');
+      }
+      setErrorMsg(res.message);
+      setLoading(false);
+      return;
+    }
+    setDetail(res.data);
+    setLoading(false);
   };
 
+  const refreshDetailSilently = async (id: string) => {
+    if (!id) return;
+    const res = await getServiceDeskRequestDetail(id);
+    if (res.ok) {
+      setDetail(res.data);
+    } else if (res.status === 401) {
+      handleApiUnauthorized();
+    }
+  };
+
+  useEffect(() => {
+    void loadDetail(selectedRequestId);
+  }, [selectedRequestId]);
+
+  const formatEventValue = (ev: ServiceDeskEventItem): string => {
+    if (ev.eventType === 'STATUS_CHANGED' || ev.eventType === 'RESOLVED' || ev.eventType === 'CLOSED' || ev.eventType === 'CANCELLED') {
+      const fromLabel = ev.fromValue && ev.fromValue in t.serviceDesk.statuses
+        ? t.serviceDesk.statuses[ev.fromValue as ServiceDeskStatus]
+        : ev.fromValue;
+      const toLabel = ev.toValue && ev.toValue in t.serviceDesk.statuses
+        ? t.serviceDesk.statuses[ev.toValue as ServiceDeskStatus]
+        : ev.toValue;
+      if (fromLabel && toLabel) return `${fromLabel} → ${toLabel}`;
+      return toLabel ?? '';
+    }
+    if (ev.eventType === 'PRIORITY_CHANGED') {
+      const fromLabel = ev.fromValue && ev.fromValue in t.serviceDesk.priorities
+        ? t.serviceDesk.priorities[ev.fromValue as ServiceDeskPriority]
+        : ev.fromValue;
+      const toLabel = ev.toValue && ev.toValue in t.serviceDesk.priorities
+        ? t.serviceDesk.priorities[ev.toValue as ServiceDeskPriority]
+        : ev.toValue;
+      if (fromLabel && toLabel) return `${fromLabel} → ${toLabel}`;
+      return toLabel ?? '';
+    }
+    if (ev.eventType === 'VISIBILITY_CHANGED') {
+      const toLabel =
+        ev.toValue === 'COMPLEX_OPERATIONAL_FEED'
+          ? t.serviceDesk.management.visibilityPublicFeed
+          : t.serviceDesk.management.visibilityPrivate;
+      return toLabel;
+    }
+    return '';
+  };
+
+  const handleSendUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail || !msgText.trim()) return;
+    setSendingMsg(true);
+    const updateType = detail.request.permissions.isAuthor ? 'resident_followup' : 'comment';
+    const res = await postServiceDeskUpdate(detail.request.id, {
+      message: msgText.trim(),
+      updateType,
+    });
+    setSendingMsg(false);
+    if (!res.ok) {
+      if (res.status === 401) {
+        handleApiUnauthorized();
+        return;
+      }
+      showToast(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+    setMsgText('');
+    showToast(t.serviceDesk.toasts.updatePosted);
+    await loadDetail(detail.request.id);
+  };
+
+  const handleAuthorTransition = async (nextStatus: ServiceDeskStatus, toastMsg: string) => {
+    if (!detail) return;
+    setMutatingStatus(true);
+    const res = await patchServiceDeskRequest(detail.request.id, { status: nextStatus });
+    setMutatingStatus(false);
+    if (!res.ok) {
+      if (res.status === 401) {
+        handleApiUnauthorized();
+        return;
+      }
+      showToast(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+    showToast(toastMsg);
+    await loadDetail(detail.request.id);
+    void refreshServiceDeskRequests();
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setResidentRoute('requests')}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+          {t.serviceDesk.details.backToRequests}
+        </button>
+        <div className="bg-surface-card border border-outline rounded-2xl p-8 text-center text-xs text-on-surface-muted">
+          {t.serviceDesk.details.loading}
+        </div>
+      </div>
+    );
+  }
+
+  if (!detail || errorCode !== 'none') {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setResidentRoute('requests')}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+          {t.serviceDesk.details.backToRequests}
+        </button>
+        <div className="bg-surface-card border border-outline rounded-2xl p-8 text-center space-y-2">
+          <ShieldAlert className="w-8 h-8 text-danger mx-auto" />
+          <div className="text-sm font-bold text-primary">
+            {errorCode === 'forbidden'
+              ? t.serviceDesk.details.forbidden
+              : t.serviceDesk.details.notFound}
+          </div>
+          {errorMsg && <p className="text-xs text-on-surface-muted">{errorMsg}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  const req = detail.request;
+  const isClosedOrCancelled = req.status === 'CLOSED' || req.status === 'CANCELLED';
+  const canAuthorCancel =
+    req.permissions.isAuthor && (req.status === 'NEW' || req.status === 'ACCEPTED');
+  const canAuthorResolveChoice = req.permissions.isAuthor && req.status === 'RESOLVED';
+
+  const blockLabel =
+    req.block === 'A'
+      ? t.serviceDesk.locations.blockA
+      : req.block === 'B'
+      ? t.serviceDesk.locations.blockB
+      : t.serviceDesk.locations.common;
+
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
+    <div className="space-y-5">
       <button
         type="button"
         onClick={() => setResidentRoute('requests')}
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
-        {t.requestDetails.backToRequests}
+        {t.serviceDesk.details.backToRequests}
       </button>
 
-      {/* Completion Confirmation Banner */}
-      {isCompletedReview && (
-        <div className="p-4 sm:p-5 rounded-2xl bg-success-surface border border-outline space-y-3">
-          <div className="flex items-start gap-3">
-            <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />
-            <div>
-              <h2 className="text-sm font-bold text-primary">
-                {t.requestDetails.completedBannerTitle}
-              </h2>
-              {loc.completionComment && (
-                <p className="text-xs text-on-surface mt-1">{loc.completionComment}</p>
-              )}
-            </div>
+      {/* Author Resolution Confirmation Banner */}
+      {canAuthorResolveChoice && (
+        <div className="bg-success-surface border border-success/30 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-primary">
+              {t.serviceDesk.details.resolvedBannerTitle}
+            </h2>
+            <p className="text-xs text-on-surface-muted mt-0.5">
+              {req.resolutionSummary ?? t.serviceDesk.details.resolvedBannerSub}
+            </p>
           </div>
-          <div className="flex flex-wrap gap-2.5">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => confirmRequestResolution(req.id)}
-              className="px-4 py-2 rounded-xl bg-success text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              disabled={mutatingStatus}
+              onClick={() =>
+                void handleAuthorTransition('CLOSED', t.serviceDesk.toasts.closedByAuthor)
+              }
+              className="px-3.5 py-2 rounded-xl bg-success text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              {t.requestDetails.confirmResolutionBtn}
+              {t.serviceDesk.details.confirmCloseBtn}
             </button>
             <button
               type="button"
-              onClick={() => reopenRequest(req.id)}
-              className="px-4 py-2 rounded-xl bg-surface-card border border-outline text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+              disabled={mutatingStatus}
+              onClick={() =>
+                void handleAuthorTransition('IN_PROGRESS', t.serviceDesk.toasts.reopenedByAuthor)
+              }
+              className="px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              {t.requestDetails.reopenBtn}
+              {t.serviceDesk.details.reopenBtn}
             </button>
           </div>
         </div>
       )}
 
-      {/* Request Summary Card */}
+      {/* Main Summary Card */}
       <div className="bg-surface-card border border-outline rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="flex items-center gap-2 text-xs text-on-surface-muted tabular-nums">
-              <span className="font-mono font-bold text-primary">
-                <bdi dir="ltr">{req.id}</bdi>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-muted">
+              <span className="font-bold text-secondary tabular-nums">
+                <bdi dir="ltr">{req.requestCode}</bdi>
               </span>
+              <span>·</span>
+              <span>{t.serviceDesk.categories[req.category]}</span>
               <span>·</span>
               <span>
-                {format(t.requestDetails.aptShort, { apt: req.apartmentId })}
+                {req.apartmentId ? (
+                  <>
+                    {t.common.aptShort} <bdi dir="ltr">{req.apartmentId}</bdi>
+                  </>
+                ) : (
+                  t.serviceDesk.locations[req.locationArea]
+                )}
               </span>
-              <span>·</span>
-              <span>{loc.category}</span>
             </div>
-            <h1 className="text-xl font-bold text-primary mt-1">{loc.title}</h1>
+            <h1 className="text-lg sm:text-xl font-bold text-primary mt-1">{req.title}</h1>
           </div>
-          <RequestStatusLabel status={req.status} />
+          <ServiceDeskStatusLabel status={req.status} />
         </div>
 
-        <p className="text-sm text-on-surface leading-relaxed">{loc.description}</p>
+        {/* Privacy Notice Banner */}
+        <div
+          className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
+            req.isSensitive
+              ? 'bg-warning-surface/60 border-warning-text/20 text-warning-text'
+              : req.visibilityScope === 'COMPLEX_OPERATIONAL_FEED'
+              ? 'bg-success-surface/60 border-success/20 text-success'
+              : 'bg-surface border-outline text-on-surface-muted'
+          }`}
+        >
+          {req.visibilityScope === 'COMPLEX_OPERATIONAL_FEED' && !req.isSensitive ? (
+            <Globe className="w-4 h-4 shrink-0" />
+          ) : (
+            <Lock className="w-4 h-4 shrink-0" />
+          )}
+          <span>
+            {req.isSensitive
+              ? t.serviceDesk.details.sensitiveProtectedNotice
+              : req.visibilityScope === 'COMPLEX_OPERATIONAL_FEED'
+              ? t.serviceDesk.details.publicFeedNotice
+              : t.serviceDesk.details.privateOnlyNotice}
+          </span>
+        </div>
+
+        <p className="text-sm text-on-surface leading-relaxed whitespace-pre-line">
+          {req.description}
+        </p>
+
+        {req.resolutionSummary && (
+          <div className="p-3.5 rounded-xl bg-success-surface/40 border border-success/20 text-xs">
+            <div className="font-bold text-primary">{t.serviceDesk.details.resolutionSummaryTitle}</div>
+            <p className="text-on-surface mt-1">{req.resolutionSummary}</p>
+          </div>
+        )}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3 border-t border-outline text-xs">
           <div>
-            <div className="text-on-surface-muted">{t.requestDetails.createdAt}</div>
+            <div className="text-on-surface-muted">{t.serviceDesk.details.createdAtLabel}</div>
             <div className="font-semibold text-primary mt-0.5 tabular-nums">
               {formatDateTime(req.createdAt)}
             </div>
           </div>
           <div>
-            <div className="text-on-surface-muted">{t.requestDetails.priority}</div>
+            <div className="text-on-surface-muted">{t.serviceDesk.details.priorityLabel}</div>
             <div className="mt-0.5">
-              <PriorityLabel priority={req.priority} />
+              <ServiceDeskPriorityLabel priority={req.priority} />
             </div>
           </div>
           <div>
-            <div className="text-on-surface-muted">{t.requestDetails.assignee}</div>
-            <div className="font-semibold text-primary mt-0.5">{loc.assignee}</div>
+            <div className="text-on-surface-muted">{t.serviceDesk.details.assigneeLabel}</div>
+            <div className="font-semibold text-primary mt-0.5">
+              {req.assignedName ?? t.serviceDesk.resident.unassignedLabel}
+            </div>
           </div>
           <div>
-            <div className="text-on-surface-muted">{t.requestDetails.contact}</div>
-            <div className="font-semibold text-primary mt-0.5">{loc.preferredContact}</div>
+            <div className="text-on-surface-muted">{t.serviceDesk.details.blockLabel}</div>
+            <div className="font-semibold text-primary mt-0.5">
+              {blockLabel}
+              {req.locationDetail ? ` · ${req.locationDetail}` : ''}
+            </div>
           </div>
         </div>
 
-        {/* Photos */}
-        {req.photos.length > 0 && (
-          <div className="pt-3 border-t border-outline">
-            <div className="text-xs font-semibold text-on-surface-muted mb-2">
-              {t.requestDetails.photosTitle}
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {req.photos.map((photo, idx) => (
-                <div key={`${photo}-${idx}`} className="rounded-xl overflow-hidden border border-outline">
-                  <SafeImage
-                    src={photo}
-                    alt={format(t.requestDetails.photoAlt, {
-                      title: loc.title,
-                      index: formatNumber(idx + 1),
-                    })}
-                    className="w-full h-32 object-cover"
-                  />
-                </div>
-              ))}
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline">
+          <div className="flex items-center gap-2 text-xs text-on-surface-muted">
+            <Paperclip className="w-3.5 h-3.5 text-secondary" />
+            <span>
+              {t.serviceDesk.attachments.title}:{' '}
+              {format(t.serviceDesk.attachments.countLabel, {
+                count: formatNumber(req.attachmentCount),
+                max: formatNumber(MAX_CLIENT_ATTACHMENTS),
+              })}
+            </span>
           </div>
-        )}
 
-        {/* Secondary resident actions */}
-        {canModify && (
-          <div className="pt-3 border-t border-outline flex flex-wrap gap-2">
+          {canAuthorCancel && (
             <button
               type="button"
-              onClick={() => addRequestPhoto(req.id)}
-              className="px-3 py-1.5 rounded-lg border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Camera className="w-3.5 h-3.5" />
-              {t.requestDetails.addPhotoBtn}
-            </button>
-            <button
-              type="button"
-              onClick={() => setAppendOpen(true)}
-              className="px-3 py-1.5 rounded-lg border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <FileEdit className="w-3.5 h-3.5" />
-              {t.requestDetails.appendDescriptionBtn}
-            </button>
-            <button
-              type="button"
-              onClick={() => cancelRequest(req.id)}
-              className="px-3 py-1.5 rounded-lg border border-outline bg-surface hover:bg-danger-surface text-xs font-semibold text-danger inline-flex items-center gap-1.5 cursor-pointer"
+              disabled={mutatingStatus}
+              onClick={() =>
+                void handleAuthorTransition('CANCELLED', t.serviceDesk.toasts.cancelledByAuthor)
+              }
+              className="px-3 py-1.5 rounded-xl border border-danger/30 text-danger hover:bg-danger-surface text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <XCircle className="w-3.5 h-3.5" />
-              {t.requestDetails.cancelRequestBtn}
+              {t.serviceDesk.details.cancelRequestBtn}
             </button>
-          </div>
-        )}
-      </div>
-
-      {/* Status Timeline */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-5">
-        <h2 className="text-sm font-bold text-primary mb-4">{t.requestDetails.timelineTitle}</h2>
-        <div className="space-y-3">
-          {req.timeline.map((step, i) => {
-            const stepLoc = localizeStep(step);
-            return (
-              <div key={`${step.label}-${i}`} className="flex items-start gap-3">
-                <div
-                  className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
-                    step.completed
-                      ? 'bg-success-surface text-success'
-                      : step.current
-                      ? 'bg-warning-surface text-warning-text'
-                      : 'bg-surface text-on-surface-muted border border-outline'
-                  }`}
-                >
-                  {step.completed ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
-                </div>
-                <div className="flex-1 pb-2 border-b border-outline last:border-b-0">
-                  <div className={`text-xs font-semibold ${step.current ? 'text-primary' : 'text-on-surface'}`}>
-                    {stepLoc.label}
-                  </div>
-                  <div className="text-[11px] text-on-surface-muted mt-0.5 tabular-nums">
-                    {stepLoc.timestamp}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+          )}
         </div>
       </div>
 
-      {/* Resident-Management Messages ONLY (no internal notes) */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-primary">{t.requestDetails.messagesTitle}</h2>
+      {/* Private R2 File & Photo Attachments */}
+      <RequestAttachmentsPanel
+        requestId={req.id}
+        requestStatus={req.status}
+        canManageAttachments={Boolean(
+          req.permissions.canManageAttachments ??
+            (req.permissions.isManager ||
+              req.permissions.isAuthor ||
+              req.permissions.isAssignedStaff)
+        )}
+        onCountChange={(newCount) => {
+          setDetail((prev) =>
+            prev
+              ? { ...prev, request: { ...prev.request, attachmentCount: newCount } }
+              : prev
+          );
+        }}
+        onMutated={() => {
+          void refreshDetailSilently(req.id);
+          void refreshServiceDeskRequests();
+        }}
+      />
 
-        {req.messages.length === 0 ? (
-          <p className="text-xs text-on-surface-muted">{t.requestDetails.noMessages}</p>
+      {/* Explicit Shared Participants */}
+      <section className="bg-surface-card border border-outline rounded-2xl p-5">
+        <h2 className="text-sm font-bold text-primary flex items-center gap-2 mb-3">
+          <Users className="w-4 h-4 text-secondary" />
+          {t.serviceDesk.details.participantsTitle}
+        </h2>
+        {detail.participants.length === 0 ? (
+          <p className="text-xs text-on-surface-muted">{t.serviceDesk.details.noParticipants}</p>
         ) : (
-          <div className="space-y-3">
-            {req.messages.map((m) => {
-              const isResident = m.senderRole === 'resident';
-              const msgLoc = localizeMsg(m, req.id);
-              return (
-                <div
-                  key={m.id}
-                  className={`p-3.5 rounded-xl border text-xs ${
-                    isResident
-                      ? 'bg-accent-surface/60 border-outline ms-6'
-                      : 'bg-surface border-outline me-6'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <span className="font-bold text-primary">{msgLoc.senderName}</span>
-                    <span className="text-[11px] text-on-surface-muted tabular-nums">
-                      {msgLoc.timestamp}
-                    </span>
-                  </div>
-                  <p className="text-on-surface leading-relaxed">{msgLoc.text}</p>
-                </div>
-              );
-            })}
+          <div className="flex flex-wrap gap-2">
+            {detail.participants.map((p) => (
+              <span
+                key={p.personId}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-surface border border-outline text-xs font-semibold text-primary"
+              >
+                {p.legalOriginalName}
+              </span>
+            ))}
           </div>
         )}
+      </section>
 
-        <form onSubmit={handleSend} className="flex gap-2 pt-2 border-t border-outline">
-          <input
-            type="text"
-            value={msgText}
-            onChange={(e) => setMsgText(e.target.value)}
-            placeholder={t.requestDetails.messagePlaceholder}
-            className="flex-1 px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
-          />
-          <button
-            type="submit"
-            className="px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Send className="w-3.5 h-3.5 rtl:rotate-180" />
-            {t.requestDetails.sendBtn}
-          </button>
-        </form>
+      {/* Updates Thread + Immutable Events */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Updates */}
+        <section className="lg:col-span-7 bg-surface-card border border-outline rounded-2xl p-5 flex flex-col justify-between space-y-4">
+          <div>
+            <h2 className="text-sm font-bold text-primary flex items-center gap-2 mb-4">
+              <MessageSquare className="w-4 h-4 text-accent" />
+              {t.serviceDesk.details.updatesTitle}
+            </h2>
+            {detail.updates.length === 0 ? (
+              <p className="text-xs text-on-surface-muted">{t.serviceDesk.details.noUpdates}</p>
+            ) : (
+              <div className="space-y-3">
+                {detail.updates.map((u) => (
+                  <div
+                    key={u.id}
+                    className="p-3.5 rounded-xl bg-surface border border-outline text-xs space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-on-surface-muted">
+                      <span className="font-bold text-primary">
+                        {u.authorName} · {t.serviceDesk.updateTypes[u.updateType]}
+                      </span>
+                      <span className="tabular-nums">{formatDateTime(u.createdAt)}</span>
+                    </div>
+                    <p className="text-xs sm:text-sm text-on-surface leading-relaxed whitespace-pre-line">
+                      {u.message}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {isClosedOrCancelled ? (
+            <div className="p-3 rounded-xl bg-surface border border-outline text-xs text-on-surface-muted flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              {t.serviceDesk.details.closedThreadNotice}
+            </div>
+          ) : (
+            <form onSubmit={handleSendUpdate} className="pt-3 border-t border-outline flex gap-2">
+              <input
+                type="text"
+                value={msgText}
+                onChange={(e) => setMsgText(e.target.value)}
+                placeholder={t.serviceDesk.details.updatePlaceholder}
+                className="flex-1 px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-xs sm:text-sm text-primary focus:outline-none focus:border-accent"
+              />
+              <button
+                type="submit"
+                disabled={sendingMsg || !msgText.trim()}
+                className="px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {sendingMsg ? t.serviceDesk.details.sendingBtn : t.serviceDesk.details.sendUpdateBtn}
+              </button>
+            </form>
+          )}
+        </section>
+
+        {/* Immutable Event Log */}
+        <section className="lg:col-span-5 bg-surface-card border border-outline rounded-2xl p-5">
+          <h2 className="text-sm font-bold text-primary flex items-center gap-2 mb-4">
+            <Clock className="w-4 h-4 text-secondary" />
+            {t.serviceDesk.details.historyTitle}
+          </h2>
+          {detail.events.length === 0 ? (
+            <p className="text-xs text-on-surface-muted">{t.serviceDesk.details.noHistory}</p>
+          ) : (
+            <ol className="space-y-3">
+              {detail.events.map((ev) => {
+                const detailVal = formatEventValue(ev);
+                return (
+                  <li key={ev.id} className="flex items-start gap-3">
+                    <span className="mt-1 w-2.5 h-2.5 rounded-full bg-accent shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-primary">
+                        {t.serviceDesk.eventTypes[ev.eventType]}
+                      </div>
+                      {detailVal && (
+                        <div className="text-[11px] text-secondary font-medium mt-0.5">
+                          {detailVal}
+                        </div>
+                      )}
+                      <div className="text-[11px] text-on-surface-muted mt-0.5 tabular-nums">
+                        {ev.actorName ? `${ev.actorName} · ` : ''}
+                        {formatDateTime(ev.createdAt)}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
       </div>
-
-      <Modal
-        open={appendOpen}
-        onClose={() => setAppendOpen(false)}
-        title={t.requestDetails.appendModalTitle}
-        subtitle={req.id}
-      >
-        <div className="space-y-4">
-          <textarea
-            rows={3}
-            value={extraText}
-            onChange={(e) => setExtraText(e.target.value)}
-            placeholder={t.requestDetails.appendPlaceholder}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              if (!extraText.trim()) return;
-              appendRequestDescription(req.id, extraText.trim());
-              setExtraText('');
-              setAppendOpen(false);
-            }}
-            className="w-full py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold cursor-pointer"
-          >
-            {t.requestDetails.saveAppendBtn}
-          </button>
-        </div>
-      </Modal>
     </div>
   );
 }

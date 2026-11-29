@@ -24,6 +24,7 @@ import {
   Apartment,
   AuditLogEntry,
   AuthRoute,
+  AuthUser,
   ComplexDocument,
   ComplexSettings,
   LanguageCode,
@@ -36,8 +37,21 @@ import {
   RequestPriority,
   RequestStatus,
   ResidentRoute,
+  ServiceDeskRequestItem,
+  SystemRole,
   Transaction,
 } from '../types/abr1';
+import {
+  activateAccount,
+  changeAccountPassword,
+  completeAccountRecovery,
+  fetchAuthSession,
+  loginAccount,
+  logoutAccount,
+  requestAccountRecovery,
+  setMemoryCsrfToken,
+} from '../services/apiClient';
+import { listServiceDeskRequests } from '../services/serviceDeskApi';
 import { formatMonthYearForLocale, formatTRY, getNowFormatted, getTodayFormatted } from '../utils/formatters';
 
 interface PersistedState {
@@ -101,6 +115,33 @@ interface Abr1ContextValue extends PersistedState {
   authRoute: AuthRoute;
   setAuthRoute: (route: AuthRoute) => void;
 
+  authUser: AuthUser | null;
+  authLoading: boolean;
+  canAccessManagement: boolean;
+  loginWithApi: (
+    identifier: string,
+    password: string,
+    rememberMe: boolean
+  ) => Promise<{ ok: true; user: AuthUser } | { ok: false; status: number; code: string; message: string }>;
+  logoutWithApi: () => Promise<void>;
+  changePasswordWithApi: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ ok: true } | { ok: false; status: number; code: string; message: string }>;
+  activateWithApi: (
+    identifier: string,
+    token: string,
+    newPassword: string
+  ) => Promise<{ ok: true; user: AuthUser } | { ok: false; status: number; code: string; message: string }>;
+  requestRecoveryWithApi: (
+    identifier: string
+  ) => Promise<{ ok: boolean; status: number; code?: string; message?: string }>;
+  completeRecoveryWithApi: (
+    identifier: string,
+    token: string,
+    newPassword: string
+  ) => Promise<{ ok: true } | { ok: false; status: number; code: string; message: string }>;
+
   activeApartmentId: string;
   selectedTransactionId: string;
   setSelectedTransactionId: (id: string) => void;
@@ -112,6 +153,13 @@ interface Abr1ContextValue extends PersistedState {
   setSelectedDocumentId: (id: string) => void;
   selectedAdminApartmentId: string;
   setSelectedAdminApartmentId: (id: string) => void;
+
+  serviceDeskRequests: ServiceDeskRequestItem[];
+  serviceDeskLoading: boolean;
+  serviceDeskError: string | null;
+  hasServiceDeskAccess: boolean;
+  refreshServiceDeskRequests: () => Promise<void>;
+  handleApiUnauthorized: () => void;
 
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -188,20 +236,75 @@ interface Abr1ContextValue extends PersistedState {
 
 const Abr1Context = createContext<Abr1ContextValue | null>(null);
 
+const MANAGEMENT_ROLES: SystemRole[] = ['MANAGER', 'ACCOUNTANT', 'MAINTENANCE_STAFF'];
+const SERVICE_DESK_ROLES: SystemRole[] = ['MANAGER', 'MAINTENANCE_STAFF', 'PROPERTY_OWNER', 'TENANT_RESIDENT'];
+
+function resolveLandingPortal(user: AuthUser): PortalMode {
+  const hasResidentAccess =
+    user.apartments.length > 0 ||
+    user.roles.includes('PROPERTY_OWNER') ||
+    user.roles.includes('TENANT_RESIDENT');
+  if (hasResidentAccess) return 'resident';
+  if (user.roles.some((r) => MANAGEMENT_ROLES.includes(r))) return 'management';
+  return 'resident';
+}
+
+function resolveDefaultManagementRoute(user: AuthUser): ManagementRoute {
+  if (user.roles.includes('MANAGER')) return 'overview';
+  if (user.roles.includes('ACCOUNTANT')) return 'finances';
+  if (user.roles.includes('MAINTENANCE_STAFF')) return 'maintenance';
+  return 'overview';
+}
+
 export function Abr1Provider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(loadInitialState);
-  const [portalMode, setPortalMode] = useState<PortalMode>('resident');
+  const [portalMode, setPortalModeState] = useState<PortalMode>('auth');
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [residentRoute, setResidentRoute] = useState<ResidentRoute>('home');
   const [managementRoute, setManagementRoute] = useState<ManagementRoute>('overview');
   const [authRoute, setAuthRoute] = useState<AuthRoute>('login');
 
-  const activeApartmentId = 'A-8';
+  const primaryApartment =
+    authUser?.apartments.find((a) => a.isPrimary) ?? authUser?.apartments[0] ?? null;
+  const activeApartmentId = primaryApartment?.apartmentId ?? 'A-8';
+  const canAccessManagement = Boolean(
+    authUser && authUser.roles.some((role) => MANAGEMENT_ROLES.includes(role))
+  );
+  const hasServiceDeskAccess = Boolean(
+    authUser && authUser.roles.some((role) => SERVICE_DESK_ROLES.includes(role))
+  );
+
   const [selectedTransactionId, setSelectedTransactionId] = useState<string>('TRX-2026-1105-A8');
-  const [selectedRequestId, setSelectedRequestId] = useState<string>('#ABR1-00245');
+  const [selectedRequestId, setSelectedRequestId] = useState<string>('');
   const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<string>('ANN-1');
   const [selectedDocumentId, setSelectedDocumentId] = useState<string>('DOC-1');
   const [selectedAdminApartmentId, setSelectedAdminApartmentId] = useState<string>('A-8');
+  const [serviceDeskRequests, setServiceDeskRequests] = useState<ServiceDeskRequestItem[]>([]);
+  const [serviceDeskLoading, setServiceDeskLoading] = useState<boolean>(false);
+  const [serviceDeskError, setServiceDeskError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const res = await fetchAuthSession();
+      if (cancelled) return;
+      if (res.ok && res.data.authenticated && res.data.user) {
+        setAuthUser(res.data.user);
+        const landing = resolveLandingPortal(res.data.user);
+        setPortalModeState(landing);
+        setManagementRoute(resolveDefaultManagementRoute(res.data.user));
+      } else {
+        setAuthUser(null);
+        setPortalModeState('auth');
+      }
+      setAuthLoading(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -231,6 +334,155 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
     window.setTimeout(() => {
       setToastMessage((prev) => (prev === msg ? null : prev));
     }, 2800);
+  };
+
+  const handleSessionExpired = () => {
+    setMemoryCsrfToken(null);
+    setAuthUser(null);
+    setServiceDeskRequests([]);
+    setSelectedRequestId('');
+    setAuthRoute('login');
+    setPortalModeState('auth');
+    showToast(getDictionary(state.language).auth.sessionExpired);
+  };
+
+  const refreshServiceDeskRequests = async () => {
+    if (!authUser || !authUser.roles.some((role) => SERVICE_DESK_ROLES.includes(role))) {
+      setServiceDeskRequests([]);
+      setServiceDeskError(null);
+      return;
+    }
+    setServiceDeskLoading(true);
+    setServiceDeskError(null);
+    const res = await listServiceDeskRequests();
+    if (!res.ok) {
+      if (res.status === 401) {
+        setServiceDeskLoading(false);
+        handleSessionExpired();
+        return;
+      }
+      setServiceDeskError(res.message);
+      setServiceDeskLoading(false);
+      return;
+    }
+    setServiceDeskRequests(res.data.requests);
+    setServiceDeskLoading(false);
+  };
+
+  useEffect(() => {
+    if (authUser && authUser.roles.some((role) => SERVICE_DESK_ROLES.includes(role))) {
+      void refreshServiceDeskRequests();
+    } else {
+      setServiceDeskRequests([]);
+      setServiceDeskError(null);
+    }
+  }, [authUser]);
+
+  const setPortalMode = (mode: PortalMode) => {
+    if (mode === 'auth') {
+      setPortalModeState('auth');
+      return;
+    }
+    if (!authUser) {
+      setPortalModeState('auth');
+      return;
+    }
+    if (mode === 'management') {
+      if (!authUser.roles.some((r) => MANAGEMENT_ROLES.includes(r))) {
+        showToast(getDictionary(state.language).auth.unauthorizedRole);
+        return;
+      }
+      setManagementRoute((prev) => {
+        if (authUser.roles.includes('MANAGER')) return prev;
+        if (authUser.roles.includes('ACCOUNTANT')) {
+          return prev.startsWith('finances') || prev === 'reports' || prev === 'overview' ? prev : 'finances';
+        }
+        return prev === 'maintenance' || prev === 'maintenance-details' ? prev : 'maintenance';
+      });
+    }
+    setPortalModeState(mode);
+  };
+
+  const loginWithApi = async (
+    identifier: string,
+    password: string,
+    rememberMe: boolean
+  ): Promise<{ ok: true; user: AuthUser } | { ok: false; status: number; code: string; message: string }> => {
+    const res = await loginAccount({ identifier, password, rememberMe });
+    if (!res.ok) {
+      return { ok: false, status: res.status, code: res.code, message: res.message };
+    }
+    if (!res.data.authenticated || !res.data.user) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'INVALID_CREDENTIALS',
+        message: 'Authentication failed.',
+      };
+    }
+    setAuthUser(res.data.user);
+    const landing = resolveLandingPortal(res.data.user);
+    setPortalModeState(landing);
+    if (landing === 'resident') setResidentRoute('home');
+    else if (landing === 'management') setManagementRoute(resolveDefaultManagementRoute(res.data.user));
+    return { ok: true, user: res.data.user };
+  };
+
+  const logoutWithApi = async () => {
+    await logoutAccount();
+    setAuthUser(null);
+    setServiceDeskRequests([]);
+    setSelectedRequestId('');
+    setAuthRoute('login');
+    setPortalModeState('auth');
+  };
+
+  const changePasswordWithApi = async (
+    currentPassword: string,
+    newPassword: string
+  ): Promise<{ ok: true } | { ok: false; status: number; code: string; message: string }> => {
+    const res = await changeAccountPassword({ currentPassword, newPassword });
+    if (!res.ok) {
+      if (res.status === 401 && res.code !== 'INVALID_CURRENT_PASSWORD') {
+        handleSessionExpired();
+      }
+      return { ok: false, status: res.status, code: res.code, message: res.message };
+    }
+    return { ok: true };
+  };
+
+  const activateWithApi = async (
+    identifier: string,
+    token: string,
+    newPassword: string
+  ): Promise<{ ok: true; user: AuthUser } | { ok: false; status: number; code: string; message: string }> => {
+    const res = await activateAccount({ identifier, token, newPassword });
+    if (!res.ok) {
+      return { ok: false, status: res.status, code: res.code, message: res.message };
+    }
+    setAuthUser(res.data.user);
+    return { ok: true, user: res.data.user };
+  };
+
+  const requestRecoveryWithApi = async (identifier: string) => {
+    const res = await requestAccountRecovery(identifier);
+    if (!res.ok) {
+      return { ok: false, status: res.status, code: res.code, message: res.message };
+    }
+    return { ok: true, status: res.status };
+  };
+
+  const completeRecoveryWithApi = async (
+    identifier: string,
+    token: string,
+    newPassword: string
+  ): Promise<{ ok: true } | { ok: false; status: number; code: string; message: string }> => {
+    const res = await completeAccountRecovery({ identifier, token, newPassword });
+    if (!res.ok) {
+      return { ok: false, status: res.status, code: res.code, message: res.message };
+    }
+    setAuthUser(null);
+    return { ok: true };
   };
 
   const setLanguage = (language: LanguageCode) => {
@@ -868,6 +1120,15 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
         setManagementRoute,
         authRoute,
         setAuthRoute,
+        authUser,
+        authLoading,
+        canAccessManagement,
+        loginWithApi,
+        logoutWithApi,
+        changePasswordWithApi,
+        activateWithApi,
+        requestRecoveryWithApi,
+        completeRecoveryWithApi,
         activeApartmentId,
         selectedTransactionId,
         setSelectedTransactionId,
@@ -879,6 +1140,12 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
         setSelectedDocumentId,
         selectedAdminApartmentId,
         setSelectedAdminApartmentId,
+        serviceDeskRequests,
+        serviceDeskLoading,
+        serviceDeskError,
+        hasServiceDeskAccess,
+        refreshServiceDeskRequests,
+        handleApiUnauthorized: handleSessionExpired,
         toastMessage,
         showToast,
         setLanguage,

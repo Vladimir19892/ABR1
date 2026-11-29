@@ -1,56 +1,431 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft, DollarSign, Lock, Send } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Clock,
+  Globe,
+  Lock,
+  MessageSquare,
+  Send,
+  ShieldAlert,
+  UserPlus,
+  Users,
+  Wrench,
+  X,
+} from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
+import {
+  addServiceDeskParticipant,
+  AdminPersonSummary,
+  assignServiceDeskStaff,
+  createServiceDeskInternalNote,
+  getServiceDeskRequestDetail,
+  listPeopleForManager,
+  listServiceDeskInternalNotes,
+  listServiceDeskStaff,
+  patchServiceDeskRequest,
+  postServiceDeskUpdate,
+  removeServiceDeskParticipant,
+} from '../../services/serviceDeskApi';
 import { useAbr1 } from '../../store/abr1Store';
-import { RequestPriority, RequestStatus } from '../../types/abr1';
-import { SafeImage } from '../common/SafeImage';
-import { RequestStatusLabel } from '../common/StatusLabel';
+import {
+  ServiceDeskEventItem,
+  ServiceDeskInternalNoteItem,
+  ServiceDeskPriority,
+  ServiceDeskRequestDetail,
+  ServiceDeskStaffMember,
+  ServiceDeskStatus,
+  ServiceDeskUpdateType,
+  ServiceDeskVisibilityScope,
+} from '../../types/abr1';
+import { ServiceDeskPriorityLabel, ServiceDeskStatusLabel } from '../common/StatusLabel';
+import { RequestAttachmentsPanel } from '../common/RequestAttachmentsPanel';
+
+const MANAGER_TRANSITIONS: Record<ServiceDeskStatus, ServiceDeskStatus[]> = {
+  NEW: ['ACCEPTED', 'IN_PROGRESS', 'CANCELLED'],
+  ACCEPTED: ['IN_PROGRESS', 'WAITING', 'CANCELLED'],
+  IN_PROGRESS: ['WAITING', 'RESOLVED', 'CANCELLED'],
+  WAITING: ['IN_PROGRESS', 'RESOLVED', 'CANCELLED'],
+  RESOLVED: ['CLOSED', 'IN_PROGRESS'],
+  CLOSED: [],
+  CANCELLED: [],
+};
+
+const STAFF_TRANSITIONS: Record<ServiceDeskStatus, ServiceDeskStatus[]> = {
+  NEW: [],
+  ACCEPTED: ['IN_PROGRESS', 'WAITING'],
+  IN_PROGRESS: ['WAITING', 'RESOLVED'],
+  WAITING: ['IN_PROGRESS', 'RESOLVED'],
+  RESOLVED: [],
+  CLOSED: [],
+  CANCELLED: [],
+};
+
+const PRIORITIES: ServiceDeskPriority[] = ['LOW', 'NORMAL', 'HIGH', 'URGENT'];
 
 export function MaintenanceRequestManagement() {
   const {
-    requests,
+    authUser,
     selectedRequestId,
     setManagementRoute,
-    updateRequestStatus,
-    updateRequestDetailsAdmin,
-    sendRequestMessage,
-    addRequestInternalNote,
-    recordRequestMaterialExpense,
+    refreshServiceDeskRequests,
+    handleApiUnauthorized,
+    showToast,
   } = useAbr1();
 
-  const { t, format, formatMoney, tDomain, localizeReq, localizeMsg, localizeNote } = useTranslation();
+  const { t, format, formatDateTime } = useTranslation();
 
-  const req = requests.find((r) => r.id === selectedRequestId) ?? requests[0];
-  const [assignee, setAssignee] = useState(req?.assignee ?? 'Мурат К. (Сантехник)');
-  const [priority, setPriority] = useState<RequestPriority>(req?.priority ?? 'Средний');
-  const [publicMsg, setPublicMsg] = useState('');
-  const [internalNote, setInternalNote] = useState('');
-  const [materialCost, setMaterialCost] = useState(String(req?.materialCost ?? 120));
+  const isManager = Boolean(authUser?.roles.includes('MANAGER'));
+
+  const [detail, setDetail] = useState<ServiceDeskRequestDetail | null>(null);
+  const [internalNotes, setInternalNotes] = useState<ServiceDeskInternalNoteItem[]>([]);
+  const [staffList, setStaffList] = useState<ServiceDeskStaffMember[]>([]);
+  const [peopleList, setPeopleList] = useState<AdminPersonSummary[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [nextStatus, setNextStatus] = useState<ServiceDeskStatus>('IN_PROGRESS');
+  const [resolutionSummary, setResolutionSummary] = useState('');
+  const [nextPriority, setNextPriority] = useState<ServiceDeskPriority>('NORMAL');
+  const [nextAssigneeId, setNextAssigneeId] = useState('');
+  const [participantPersonId, setParticipantPersonId] = useState('');
+
+  const [visibilityScope, setVisibilityScope] = useState<ServiceDeskVisibilityScope>('PRIVATE');
+  const [publicSummary, setPublicSummary] = useState('');
+
+  const [updateType, setUpdateType] = useState<ServiceDeskUpdateType>('work_progress');
+  const [updateMsg, setUpdateMsg] = useState('');
+  const [noteText, setNoteText] = useState('');
+
+  const syncFormState = (d: ServiceDeskRequestDetail) => {
+    const allowed = (isManager ? MANAGER_TRANSITIONS : STAFF_TRANSITIONS)[d.request.status] ?? [];
+    setNextStatus(allowed[0] ?? d.request.status);
+    setResolutionSummary(d.request.resolutionSummary ?? '');
+    setNextPriority(d.request.priority);
+    setNextAssigneeId(d.request.assignedPersonId ?? '');
+    setVisibilityScope(d.request.visibilityScope);
+    setPublicSummary(d.request.publicSummary ?? '');
+  };
+
+  const loadAll = async (id: string) => {
+    if (!id) {
+      setLoading(false);
+      setLoadError(t.serviceDesk.details.notFound);
+      return;
+    }
+    setLoading(true);
+    setLoadError(null);
+
+    const detailRes = await getServiceDeskRequestDetail(id);
+    if (!detailRes.ok) {
+      if (detailRes.status === 401) {
+        setLoading(false);
+        handleApiUnauthorized();
+        return;
+      }
+      setLoadError(detailRes.message || t.serviceDesk.details.notFound);
+      setLoading(false);
+      return;
+    }
+
+    setDetail(detailRes.data);
+    syncFormState(detailRes.data);
+
+    if (isManager) {
+      const [notesRes, staffRes, peopleRes] = await Promise.all([
+        listServiceDeskInternalNotes(id),
+        listServiceDeskStaff(),
+        listPeopleForManager(),
+      ]);
+      if (notesRes.ok) setInternalNotes(notesRes.data.notes);
+      if (staffRes.ok) setStaffList(staffRes.data.staff);
+      if (peopleRes.ok) setPeopleList(peopleRes.data.people);
+    }
+
+    setLoading(false);
+  };
+
+  const refreshDetailSilently = async (id: string) => {
+    if (!id) return;
+    const res = await getServiceDeskRequestDetail(id);
+    if (res.ok) {
+      setDetail(res.data);
+      syncFormState(res.data);
+    } else if (res.status === 401) {
+      handleApiUnauthorized();
+    }
+  };
 
   useEffect(() => {
-    if (!req) return;
-    setAssignee(req.assignee);
-    setPriority(req.priority);
-    setMaterialCost(String(req.materialCost ?? 120));
-  }, [req]);
+    void loadAll(selectedRequestId);
+  }, [selectedRequestId, isManager]);
 
-  if (!req) return null;
+  const availableStatuses = useMemo(() => {
+    if (!detail) return [];
+    return (isManager ? MANAGER_TRANSITIONS : STAFF_TRANSITIONS)[detail.request.status] ?? [];
+  }, [detail, isManager]);
 
-  const loc = localizeReq(req);
+  const addablePeople = useMemo(() => {
+    if (!detail) return [];
+    const existingIds = new Set([
+      detail.request.authorPersonId,
+      ...detail.participants.map((p) => p.personId),
+    ]);
+    return peopleList.filter((p) => !existingIds.has(p.personId));
+  }, [detail, peopleList]);
 
-  const handlePublicSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!publicMsg.trim()) return;
-    sendRequestMessage(req.id, 'management', publicMsg.trim());
-    setPublicMsg('');
+  const formatEventValue = (ev: ServiceDeskEventItem): string => {
+    if (
+      ev.eventType === 'STATUS_CHANGED' ||
+      ev.eventType === 'RESOLVED' ||
+      ev.eventType === 'CLOSED' ||
+      ev.eventType === 'CANCELLED'
+    ) {
+      const fromLabel =
+        ev.fromValue && ev.fromValue in t.serviceDesk.statuses
+          ? t.serviceDesk.statuses[ev.fromValue as ServiceDeskStatus]
+          : ev.fromValue;
+      const toLabel =
+        ev.toValue && ev.toValue in t.serviceDesk.statuses
+          ? t.serviceDesk.statuses[ev.toValue as ServiceDeskStatus]
+          : ev.toValue;
+      if (fromLabel && toLabel) return `${fromLabel} → ${toLabel}`;
+      return toLabel ?? '';
+    }
+    if (ev.eventType === 'PRIORITY_CHANGED') {
+      const fromLabel =
+        ev.fromValue && ev.fromValue in t.serviceDesk.priorities
+          ? t.serviceDesk.priorities[ev.fromValue as ServiceDeskPriority]
+          : ev.fromValue;
+      const toLabel =
+        ev.toValue && ev.toValue in t.serviceDesk.priorities
+          ? t.serviceDesk.priorities[ev.toValue as ServiceDeskPriority]
+          : ev.toValue;
+      if (fromLabel && toLabel) return `${fromLabel} → ${toLabel}`;
+      return toLabel ?? '';
+    }
+    if (ev.eventType === 'VISIBILITY_CHANGED') {
+      return ev.toValue === 'COMPLEX_OPERATIONAL_FEED'
+        ? t.serviceDesk.management.visibilityPublicFeed
+        : t.serviceDesk.management.visibilityPrivate;
+    }
+    return '';
   };
 
-  const handleInternalSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!internalNote.trim()) return;
-    addRequestInternalNote(req.id, internalNote.trim());
-    setInternalNote('');
+  const handleStatusUpdate = async () => {
+    if (!detail || !availableStatuses.includes(nextStatus)) return;
+    setBusy(true);
+    setActionError(null);
+    const res = await patchServiceDeskRequest(detail.request.id, {
+      status: nextStatus,
+      resolutionSummary: resolutionSummary.trim() || undefined,
+    });
+    setBusy(false);
+    if (!res.ok) {
+      if (res.status === 401) return handleApiUnauthorized();
+      setActionError(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+    showToast(
+      format(t.serviceDesk.toasts.statusChanged, {
+        status: t.serviceDesk.statuses[nextStatus],
+      })
+    );
+    await loadAll(detail.request.id);
+    void refreshServiceDeskRequests();
   };
+
+  const handlePriorityUpdate = async () => {
+    if (!detail || !isManager) return;
+    setBusy(true);
+    setActionError(null);
+    const res = await patchServiceDeskRequest(detail.request.id, { priority: nextPriority });
+    setBusy(false);
+    if (!res.ok) {
+      if (res.status === 401) return handleApiUnauthorized();
+      setActionError(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+    showToast(
+      format(t.serviceDesk.toasts.priorityChanged, {
+        priority: t.serviceDesk.priorities[nextPriority],
+      })
+    );
+    await loadAll(detail.request.id);
+    void refreshServiceDeskRequests();
+  };
+
+  const handleAssign = async () => {
+    if (!detail || !isManager) return;
+    setBusy(true);
+    setActionError(null);
+    const res = await assignServiceDeskStaff(
+      detail.request.id,
+      nextAssigneeId ? nextAssigneeId : null
+    );
+    setBusy(false);
+    if (!res.ok) {
+      if (res.status === 401) return handleApiUnauthorized();
+      setActionError(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+    const staffMember = staffList.find((s) => s.personId === nextAssigneeId);
+    showToast(
+      staffMember
+        ? format(t.serviceDesk.toasts.assigned, { name: staffMember.legalOriginalName })
+        : t.serviceDesk.toasts.unassigned
+    );
+    await loadAll(detail.request.id);
+    void refreshServiceDeskRequests();
+  };
+
+  const handleAddParticipant = async () => {
+    if (!detail || !isManager || !participantPersonId) return;
+    setBusy(true);
+    setActionError(null);
+    const res = await addServiceDeskParticipant(detail.request.id, participantPersonId);
+    setBusy(false);
+    if (!res.ok) {
+      if (res.status === 401) return handleApiUnauthorized();
+      setActionError(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+    setParticipantPersonId('');
+    showToast(t.serviceDesk.toasts.participantAdded);
+    await loadAll(detail.request.id);
+  };
+
+  const handleRemoveParticipant = async (personId: string) => {
+    if (!detail || !isManager) return;
+    setBusy(true);
+    setActionError(null);
+    const res = await removeServiceDeskParticipant(detail.request.id, personId);
+    setBusy(false);
+    if (!res.ok) {
+      if (res.status === 401) return handleApiUnauthorized();
+      setActionError(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+    showToast(t.serviceDesk.toasts.participantRemoved);
+    await loadAll(detail.request.id);
+  };
+
+  const handleGenerateSafeSummary = () => {
+    if (!detail) return;
+    const req = detail.request;
+    const cat = t.serviceDesk.categories[req.category];
+    const blockTxt =
+      req.block === 'A'
+        ? t.serviceDesk.locations.blockA
+        : req.block === 'B'
+        ? t.serviceDesk.locations.blockB
+        : t.serviceDesk.locations.common;
+    const areaTxt =
+      req.locationArea === 'apartment'
+        ? t.serviceDesk.locations.block_infrastructure
+        : t.serviceDesk.locations[req.locationArea];
+    const stTxt = t.serviceDesk.statuses[req.status];
+    setPublicSummary(`${cat} — ${blockTxt} (${areaTxt}): ${stTxt}`);
+  };
+
+  const handleSaveVisibility = async () => {
+    if (!detail || !isManager) return;
+    setBusy(true);
+    setActionError(null);
+    const res = await patchServiceDeskRequest(detail.request.id, {
+      visibilityScope,
+      publicSummary: publicSummary.trim() ? publicSummary.trim() : null,
+    });
+    setBusy(false);
+    if (!res.ok) {
+      if (res.status === 401) return handleApiUnauthorized();
+      setActionError(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+    showToast(t.serviceDesk.toasts.visibilityUpdated);
+    await loadAll(detail.request.id);
+    void refreshServiceDeskRequests();
+  };
+
+  const handlePostUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail || !updateMsg.trim()) return;
+    setBusy(true);
+    setActionError(null);
+    const res = await postServiceDeskUpdate(detail.request.id, {
+      message: updateMsg.trim(),
+      updateType,
+    });
+    setBusy(false);
+    if (!res.ok) {
+      if (res.status === 401) return handleApiUnauthorized();
+      setActionError(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+    setUpdateMsg('');
+    showToast(t.serviceDesk.toasts.updatePosted);
+    await loadAll(detail.request.id);
+  };
+
+  const handleSaveInternalNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail || !isManager || !noteText.trim()) return;
+    setBusy(true);
+    setActionError(null);
+    const res = await createServiceDeskInternalNote(detail.request.id, noteText.trim());
+    setBusy(false);
+    if (!res.ok) {
+      if (res.status === 401) return handleApiUnauthorized();
+      setActionError(res.message || t.serviceDesk.management.errorActionFailed);
+      return;
+    }
+    setNoteText('');
+    showToast(t.serviceDesk.toasts.internalNoteSaved);
+    await loadAll(detail.request.id);
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setManagementRoute('maintenance')}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+          {t.serviceDesk.management.backToDesk}
+        </button>
+        <div className="bg-surface-card border border-outline rounded-2xl p-8 text-center text-xs text-on-surface-muted">
+          {t.serviceDesk.details.loading}
+        </div>
+      </div>
+    );
+  }
+
+  if (!detail || loadError) {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setManagementRoute('maintenance')}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+          {t.serviceDesk.management.backToDesk}
+        </button>
+        <div className="bg-surface-card border border-outline rounded-2xl p-8 text-center space-y-2">
+          <ShieldAlert className="w-8 h-8 text-danger mx-auto" />
+          <div className="text-sm font-bold text-primary">{loadError ?? t.serviceDesk.details.notFound}</div>
+        </div>
+      </div>
+    );
+  }
+
+  const req = detail.request;
+  const isClosedOrCancelled = req.status === 'CLOSED' || req.status === 'CANCELLED';
 
   return (
     <div className="space-y-5">
@@ -59,259 +434,485 @@ export function MaintenanceRequestManagement() {
         onClick={() => setManagementRoute('maintenance')}
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
       >
-        <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
-        {t.management.maintenance.backToDesk}
+        <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+        {t.serviceDesk.management.backToDesk}
       </button>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left Main Content */}
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-danger-surface text-danger text-xs font-semibold flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          {actionError}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left column: Request Details, Updates & History */}
         <div className="lg:col-span-7 space-y-5">
           <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <div className="text-xs text-on-surface-muted tabular-nums">
-                  <span className="font-mono font-bold text-primary">
-                    <bdi dir="ltr">{req.id}</bdi>
-                  </span>{' '}
-                  ·{' '}
-                  {format(t.management.maintenance.aptResidentLine, {
-                    apt: req.apartmentId,
-                    name: req.residentName,
-                    category: loc.category,
-                  })}
+                <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-muted">
+                  <span className="font-bold text-secondary tabular-nums">
+                    <bdi dir="ltr">{req.requestCode}</bdi>
+                  </span>
+                  <span>·</span>
+                  <span>
+                    {req.apartmentId ? (
+                      <>
+                        {t.common.aptShort} <bdi dir="ltr">{req.apartmentId}</bdi>
+                      </>
+                    ) : (
+                      t.serviceDesk.locations[req.locationArea]
+                    )}
+                  </span>
+                  <span>·</span>
+                  <span>{req.authorName}</span>
                 </div>
-                <h1 className="text-xl font-bold text-primary mt-1">{loc.title}</h1>
+                <h1 className="text-lg font-bold text-primary mt-1">{req.title}</h1>
               </div>
-              <RequestStatusLabel status={req.status} />
+              <ServiceDeskStatusLabel status={req.status} />
             </div>
 
-            <p className="text-sm text-on-surface leading-relaxed">{loc.description}</p>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-on-surface-muted">
+              <span>{t.serviceDesk.categories[req.category]}</span>
+              <span>·</span>
+              <ServiceDeskPriorityLabel priority={req.priority} />
+              <span>·</span>
+              <span className="tabular-nums">{formatDateTime(req.createdAt)}</span>
+            </div>
 
-            {req.photos.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-2">
-                {req.photos.map((photo, idx) => (
-                  <div key={`${photo}-${idx}`} className="rounded-xl overflow-hidden border border-outline">
-                    <SafeImage
-                      src={photo}
-                      alt={format(t.management.maintenance.photoAlt, { index: idx + 1 })}
-                      className="w-full h-28 object-cover"
-                    />
-                  </div>
-                ))}
+            <p className="text-sm text-on-surface leading-relaxed whitespace-pre-line">
+              {req.description}
+            </p>
+
+            {req.locationDetail && (
+              <div className="text-xs text-on-surface-muted">
+                <span className="font-semibold text-primary">{t.serviceDesk.details.locationDetailLabel}: </span>
+                {req.locationDetail}
+              </div>
+            )}
+
+            {req.isSensitive && (
+              <div className="p-3 rounded-xl bg-warning-surface/60 border border-warning-text/20 text-xs text-warning-text flex items-center gap-2">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>{t.serviceDesk.details.sensitiveProtectedNotice}</span>
               </div>
             )}
           </div>
 
-          {/* Public Thread (Visible to Resident) */}
+          {/* Private R2 File & Photo Attachments */}
+          <RequestAttachmentsPanel
+            requestId={req.id}
+            requestStatus={req.status}
+            canManageAttachments={Boolean(
+              req.permissions.canManageAttachments ??
+                (isManager || req.permissions.isAuthor || req.permissions.isAssignedStaff)
+            )}
+            onCountChange={(newCount) => {
+              setDetail((prev) =>
+                prev
+                  ? { ...prev, request: { ...prev.request, attachmentCount: newCount } }
+                  : prev
+              );
+            }}
+            onMutated={() => {
+              void refreshDetailSilently(req.id);
+              void refreshServiceDeskRequests();
+            }}
+          />
+
+          {/* Official Updates Thread */}
           <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-4">
             <div>
-              <h2 className="text-sm font-bold text-primary">{t.management.maintenance.publicThreadTitle}</h2>
-              <p className="text-[11px] text-on-surface-muted">
-                {format(t.management.maintenance.publicThreadSub, { apt: req.apartmentId })}
-              </p>
+              <h2 className="text-sm font-bold text-primary flex items-center gap-2">
+                <MessageSquare className="w-4 h-4 text-accent" />
+                {t.serviceDesk.details.updatesTitle}
+              </h2>
             </div>
 
-            <div className="space-y-2.5">
-              {req.messages.length === 0 ? (
-                <p className="text-xs text-on-surface-muted">{t.management.maintenance.noMessages}</p>
+            <div className="space-y-3">
+              {detail.updates.length === 0 ? (
+                <p className="text-xs text-on-surface-muted">{t.serviceDesk.details.noUpdates}</p>
               ) : (
-                req.messages.map((m) => {
-                  const locMsg = localizeMsg(m, req.id);
-                  return (
-                    <div
-                      key={m.id}
-                      className={`p-3 rounded-xl border text-xs ${
-                        m.senderRole === 'management'
-                          ? 'bg-accent-surface/60 border-outline ms-6'
-                          : 'bg-surface border-outline me-6'
-                      }`}
-                    >
-                      <div className="flex justify-between gap-2 mb-1">
-                        <span className="font-bold text-primary">{locMsg.senderName}</span>
-                        <span className="text-[11px] text-on-surface-muted tabular-nums">{locMsg.timestamp}</span>
-                      </div>
-                      <p className="text-on-surface">{locMsg.text}</p>
+                detail.updates.map((u) => (
+                  <div key={u.id} className="p-3 rounded-xl bg-surface border border-outline text-xs space-y-1">
+                    <div className="flex justify-between gap-2 text-[11px] text-on-surface-muted">
+                      <span className="font-bold text-primary">
+                        {u.authorName} · {t.serviceDesk.updateTypes[u.updateType]}
+                      </span>
+                      <span className="tabular-nums">{formatDateTime(u.createdAt)}</span>
                     </div>
-                  );
-                })
+                    <p className="text-on-surface whitespace-pre-line">{u.message}</p>
+                  </div>
+                ))
               )}
             </div>
 
-            <form onSubmit={handlePublicSend} className="flex gap-2 pt-2 border-t border-outline">
-              <input
-                type="text"
-                value={publicMsg}
-                onChange={(e) => setPublicMsg(e.target.value)}
-                placeholder={t.management.maintenance.replyPlaceholder}
-                className="flex-1 px-3.5 py-2 rounded-xl border border-outline bg-surface text-xs text-primary"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Send className="w-3.5 h-3.5 rtl:scale-x-[-1]" aria-hidden="true" />
-                {t.management.maintenance.sendBtn}
-              </button>
-            </form>
+            {isClosedOrCancelled ? (
+              <div className="p-3 rounded-xl bg-surface border border-outline text-xs text-on-surface-muted">
+                {t.serviceDesk.details.closedThreadNotice}
+              </div>
+            ) : (
+              <form onSubmit={handlePostUpdate} className="space-y-2.5 pt-2 border-t border-outline">
+                <div>
+                  <label className="block text-[11px] font-semibold text-on-surface-muted mb-1">
+                    {t.serviceDesk.management.postUpdateTypeLabel}
+                  </label>
+                  <select
+                    value={updateType}
+                    onChange={(e) => setUpdateType(e.target.value as ServiceDeskUpdateType)}
+                    className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+                  >
+                    <option value="work_progress">{t.serviceDesk.updateTypes.work_progress}</option>
+                    <option value="comment">{t.serviceDesk.updateTypes.comment}</option>
+                    <option value="resolution_note">{t.serviceDesk.updateTypes.resolution_note}</option>
+                  </select>
+                </div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={updateMsg}
+                    onChange={(e) => setUpdateMsg(e.target.value)}
+                    placeholder={t.serviceDesk.management.postUpdatePlaceholder}
+                    className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy || !updateMsg.trim()}
+                    className="px-4 py-2 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {t.serviceDesk.management.postUpdateBtn}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+
+          {/* Immutable Event History */}
+          <div className="bg-surface-card border border-outline rounded-2xl p-5">
+            <h2 className="text-sm font-bold text-primary flex items-center gap-2 mb-3">
+              <Clock className="w-4 h-4 text-secondary" />
+              {t.serviceDesk.details.historyTitle}
+            </h2>
+            {detail.events.length === 0 ? (
+              <p className="text-xs text-on-surface-muted">{t.serviceDesk.details.noHistory}</p>
+            ) : (
+              <ol className="space-y-2.5">
+                {detail.events.map((ev) => {
+                  const detailVal = formatEventValue(ev);
+                  return (
+                    <li key={ev.id} className="flex items-start gap-2.5 text-xs">
+                      <span className="mt-1.5 w-2 h-2 rounded-full bg-accent shrink-0" />
+                      <div>
+                        <span className="font-semibold text-primary">
+                          {t.serviceDesk.eventTypes[ev.eventType]}
+                        </span>
+                        {detailVal && <span className="text-secondary ms-1.5">({detailVal})</span>}
+                        <div className="text-[11px] text-on-surface-muted tabular-nums">
+                          {ev.actorName ? `${ev.actorName} · ` : ''}
+                          {formatDateTime(ev.createdAt)}
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
           </div>
         </div>
 
-        {/* Right Control Column */}
+        {/* Right column: Role-gated controls */}
         <div className="lg:col-span-5 space-y-5">
-          {/* Status / Assignee / Priority */}
-          <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-4">
-            <h2 className="text-sm font-bold text-primary">{t.management.maintenance.manageTitle}</h2>
+          {/* Workflow Status Transition */}
+          <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-3.5">
+            <h2 className="text-sm font-bold text-primary flex items-center gap-2">
+              <Wrench className="w-4 h-4 text-secondary" />
+              {t.serviceDesk.management.controlsTitle}
+            </h2>
 
-            <div>
-              <label className="block text-xs font-semibold text-on-surface mb-1">
-                {t.management.maintenance.statusLabel}
-              </label>
-              <select
-                value={req.status}
-                onChange={(e) => updateRequestStatus(req.id, e.target.value as RequestStatus)}
-                className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
-              >
-                <option value="Новая">{tDomain('requestStatus', 'Новая')}</option>
-                <option value="Принята">{tDomain('requestStatus', 'Принята')}</option>
-                <option value="В работе">{tDomain('requestStatus', 'В работе')}</option>
-                <option value="Ожидает материалов">{tDomain('requestStatus', 'Ожидает материалов')}</option>
-                <option value="Выполнена">{tDomain('requestStatus', 'Выполнена')}</option>
-                <option value="Закрыта">{tDomain('requestStatus', 'Закрыта')}</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-on-surface mb-1">
-                {t.management.maintenance.assigneeLabel}
-              </label>
-              <div className="flex gap-2">
+            {availableStatuses.length > 0 ? (
+              <div className="space-y-2.5">
+                <label className="block text-[11px] font-semibold text-on-surface-muted">
+                  {t.serviceDesk.management.statusLabel}
+                </label>
                 <select
-                  value={assignee}
-                  onChange={(e) => setAssignee(e.target.value)}
-                  className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+                  value={nextStatus}
+                  onChange={(e) => setNextStatus(e.target.value as ServiceDeskStatus)}
+                  className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
                 >
-                  <option value="Мурат К. (Сантехник)">{tDomain('assignees', 'Мурат К. (Сантехник)')}</option>
-                  <option value="Кемаль (Электрик)">{tDomain('assignees', 'Кемаль (Электрик)')}</option>
-                  <option value="Хасан (Техник)">{tDomain('assignees', 'Хасан (Техник)')}</option>
-                  <option value="М. Йылмаз (Управляющий)">{tDomain('assignees', 'М. Йылмаз (Управляющий)')}</option>
-                  <option value="Подрядчик Asansör">{tDomain('assignees', 'Подрядчик Asansör')}</option>
+                  {availableStatuses.map((s) => (
+                    <option key={s} value={s}>
+                      {t.serviceDesk.statuses[s]}
+                    </option>
+                  ))}
+                </select>
+                {(nextStatus === 'RESOLVED' || nextStatus === 'CLOSED') && (
+                  <textarea
+                    rows={2}
+                    value={resolutionSummary}
+                    onChange={(e) => setResolutionSummary(e.target.value)}
+                    placeholder={t.serviceDesk.management.resolutionPlaceholder}
+                    className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
+                  />
+                )}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleStatusUpdate()}
+                  className="w-full py-2.5 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold cursor-pointer"
+                >
+                  {t.serviceDesk.management.updateStatusBtn}
+                </button>
+              </div>
+            ) : (
+              <p className="text-xs text-on-surface-muted">{t.serviceDesk.details.closedThreadNotice}</p>
+            )}
+
+            {/* Manager-only Priority Control */}
+            {isManager && (
+              <div className="pt-3 border-t border-outline space-y-2">
+                <label className="block text-[11px] font-semibold text-on-surface-muted">
+                  {t.serviceDesk.management.priorityLabel}
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    value={nextPriority}
+                    onChange={(e) => setNextPriority(e.target.value as ServiceDeskPriority)}
+                    className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+                  >
+                    {PRIORITIES.map((p) => (
+                      <option key={p} value={p}>
+                        {t.serviceDesk.priorities[p]}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handlePriorityUpdate()}
+                    className="px-3.5 py-2 rounded-xl bg-accent hover:bg-secondary disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {t.serviceDesk.management.updatePriorityBtn}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Manager-only Staff Assignment */}
+            {isManager && (
+              <div className="pt-3 border-t border-outline space-y-2">
+                <label className="block text-[11px] font-semibold text-on-surface-muted">
+                  {t.serviceDesk.management.assignmentTitle}
+                </label>
+                <div className="flex gap-2">
+                  <select
+                    value={nextAssigneeId}
+                    onChange={(e) => setNextAssigneeId(e.target.value)}
+                    className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+                  >
+                    <option value="">{t.serviceDesk.management.unassignedOption}</option>
+                    {staffList.map((s) => (
+                      <option key={s.personId} value={s.personId}>
+                        {s.legalOriginalName}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleAssign()}
+                    className="px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface disabled:opacity-60 text-primary text-xs font-semibold cursor-pointer"
+                  >
+                    {t.serviceDesk.management.assignBtn}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Manager-only Explicit Participants */}
+          {isManager && (
+            <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-3">
+              <h2 className="text-sm font-bold text-primary flex items-center gap-2">
+                <Users className="w-4 h-4 text-secondary" />
+                {t.serviceDesk.management.participantsTitle}
+              </h2>
+
+              {detail.participants.length === 0 ? (
+                <p className="text-xs text-on-surface-muted">{t.serviceDesk.details.noParticipants}</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {detail.participants.map((p) => (
+                    <div
+                      key={p.personId}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface border border-outline text-xs"
+                    >
+                      <span className="font-semibold text-primary">{p.legalOriginalName}</span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleRemoveParticipant(p.personId)}
+                        className="text-danger hover:underline inline-flex items-center gap-1 font-semibold cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        {t.serviceDesk.management.removeParticipantBtn}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2 border-t border-outline">
+                <select
+                  value={participantPersonId}
+                  onChange={(e) => setParticipantPersonId(e.target.value)}
+                  className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary"
+                >
+                  <option value="">{t.serviceDesk.management.selectPersonPlaceholder}</option>
+                  {addablePeople.map((p) => (
+                    <option key={p.personId} value={p.personId}>
+                      {p.legalOriginalName} ({p.email ?? p.roles.join(', ')})
+                    </option>
+                  ))}
                 </select>
                 <button
                   type="button"
-                  onClick={() => updateRequestDetailsAdmin(req.id, { assignee, priority })}
-                  className="px-3 py-2 rounded-xl bg-accent text-white text-xs font-semibold cursor-pointer"
+                  disabled={busy || !participantPersonId}
+                  onClick={() => void handleAddParticipant()}
+                  className="px-3.5 py-2 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
-                  {t.management.maintenance.applyBtn}
+                  <UserPlus className="w-3.5 h-3.5" />
+                  {t.serviceDesk.management.addParticipantBtn}
                 </button>
               </div>
             </div>
+          )}
 
-            <div>
-              <label className="block text-xs font-semibold text-on-surface mb-1">
-                {t.management.maintenance.priorityLabel}
-              </label>
-              <select
-                value={priority}
-                onChange={(e) => {
-                  const next = e.target.value as RequestPriority;
-                  setPriority(next);
-                  updateRequestDetailsAdmin(req.id, { priority: next });
-                }}
-                className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
-              >
-                <option value="Обычная">{tDomain('requestPriority', 'Обычная')}</option>
-                <option value="Средний">{tDomain('requestPriority', 'Средний')}</option>
-                <option value="Высокий">{tDomain('requestPriority', 'Высокий')}</option>
-                <option value="Срочная">{tDomain('requestPriority', 'Срочная')}</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Private Internal Notes (Hidden from Resident) */}
-          <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-warning-text" aria-hidden="true" />
-                {t.management.maintenance.internalNotesTitle}
+          {/* Manager-only Operational Feed & Public Summary Controls */}
+          {isManager && (
+            <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-3">
+              <h2 className="text-sm font-bold text-primary flex items-center gap-2">
+                <Globe className="w-4 h-4 text-secondary" />
+                {t.serviceDesk.management.visibilityTitle}
               </h2>
-              <span className="text-[11px] font-semibold text-warning-text">
-                {t.management.maintenance.hiddenBadge}
-              </span>
-            </div>
 
-            <div className="space-y-2">
-              {req.internalNotes.length === 0 ? (
-                <p className="text-xs text-on-surface-muted">{t.management.maintenance.noInternalNotes}</p>
+              {req.isSensitive ? (
+                <div className="p-3 rounded-xl bg-warning-surface/60 border border-warning-text/20 text-xs text-warning-text flex items-start gap-2">
+                  <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{t.serviceDesk.management.sensitiveLockedReason}</span>
+                </div>
               ) : (
-                req.internalNotes.map((n) => {
-                  const locNote = localizeNote(n, req.id);
-                  return (
-                    <div key={n.id} className="p-3 rounded-xl bg-warning-surface/60 border border-outline text-xs">
-                      <div className="flex justify-between text-[11px] text-on-surface-muted mb-1">
-                        <span className="font-bold text-primary">{locNote.author}</span>
-                        <span className="tabular-nums">{locNote.timestamp}</span>
+                <>
+                  <div className="space-y-1.5 text-xs">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="visibilityScope"
+                        checked={visibilityScope === 'PRIVATE'}
+                        onChange={() => setVisibilityScope('PRIVATE')}
+                      />
+                      <span className="font-semibold text-primary">
+                        {t.serviceDesk.management.visibilityPrivate}
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="visibilityScope"
+                        checked={visibilityScope === 'COMPLEX_OPERATIONAL_FEED'}
+                        onChange={() => setVisibilityScope('COMPLEX_OPERATIONAL_FEED')}
+                      />
+                      <span className="font-semibold text-primary">
+                        {t.serviceDesk.management.visibilityPublicFeed}
+                      </span>
+                    </label>
+                  </div>
+
+                  {visibilityScope === 'COMPLEX_OPERATIONAL_FEED' && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-semibold text-on-surface-muted">
+                          {t.serviceDesk.management.publicSummaryLabel}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={handleGenerateSafeSummary}
+                          className="text-[11px] font-semibold text-secondary hover:text-primary cursor-pointer"
+                        >
+                          {t.serviceDesk.management.generateSafeSummaryBtn}
+                        </button>
                       </div>
-                      <p className="text-on-surface">{locNote.text}</p>
+                      <textarea
+                        rows={2}
+                        value={publicSummary}
+                        onChange={(e) => setPublicSummary(e.target.value)}
+                        placeholder={t.serviceDesk.management.publicSummaryPlaceholder}
+                        className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
+                      />
                     </div>
-                  );
-                })
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSaveVisibility()}
+                    className="w-full py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface disabled:opacity-60 text-primary text-xs font-semibold cursor-pointer"
+                  >
+                    {t.serviceDesk.management.saveVisibilityBtn}
+                  </button>
+                </>
               )}
             </div>
+          )}
 
-            <form onSubmit={handleInternalSave} className="flex gap-2">
-              <input
-                type="text"
-                value={internalNote}
-                onChange={(e) => setInternalNote(e.target.value)}
-                placeholder={t.management.maintenance.notePlaceholder}
-                className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary"
-              />
-              <button
-                type="submit"
-                className="px-3 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary cursor-pointer"
-              >
-                {t.management.maintenance.saveNoteBtn}
-              </button>
-            </form>
-          </div>
-
-          {/* Material Expense Recording */}
-          <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-3">
-            <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
-              <DollarSign className="w-4 h-4 text-secondary" aria-hidden="true" />
-              {t.management.maintenance.materialCostTitle}
-            </h2>
-            <p className="text-[11px] text-on-surface-muted">
-              {t.management.maintenance.materialCostSub}
-            </p>
-            <div className="flex gap-2">
-              <input
-                type="number"
-                dir="ltr"
-                value={materialCost}
-                onChange={(e) => setMaterialCost(e.target.value)}
-                className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-bold text-primary tabular-nums text-start"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const val = Number(materialCost);
-                  if (!val || val <= 0) return;
-                  recordRequestMaterialExpense(req.id, val);
-                }}
-                className="px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer"
-              >
-                {t.management.maintenance.writeOffBtn}
-              </button>
-            </div>
-            {req.materialCost ? (
-              <div className="text-xs text-on-surface-muted tabular-nums">
-                {format(t.management.maintenance.recordedCost, {
-                  amount: formatMoney(req.materialCost),
-                })}
+          {/* Manager-only Internal Management Notes */}
+          {isManager && (
+            <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-primary flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-warning-text" />
+                  {t.serviceDesk.management.internalNotesTitle}
+                </h2>
+                <span className="px-2 py-0.5 rounded bg-warning-surface text-warning-text text-[10px] font-bold">
+                  {t.serviceDesk.management.internalNotesBadge}
+                </span>
               </div>
-            ) : null}
-          </div>
+
+              <div className="space-y-2">
+                {internalNotes.length === 0 ? (
+                  <p className="text-xs text-on-surface-muted">{t.serviceDesk.management.noInternalNotes}</p>
+                ) : (
+                  internalNotes.map((n) => (
+                    <div key={n.id} className="p-3 rounded-xl bg-warning-surface/50 text-xs">
+                      <div className="flex justify-between text-[11px] text-on-surface-muted mb-1">
+                        <span className="font-bold text-primary">{n.authorName}</span>
+                        <span className="tabular-nums">{formatDateTime(n.createdAt)}</span>
+                      </div>
+                      <div className="text-primary whitespace-pre-line">{n.note}</div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form onSubmit={handleSaveInternalNote} className="space-y-2">
+                <textarea
+                  rows={2}
+                  value={noteText}
+                  onChange={(e) => setNoteText(e.target.value)}
+                  placeholder={t.serviceDesk.management.internalNotePlaceholder}
+                  className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || !noteText.trim()}
+                  className="w-full py-2.5 rounded-xl bg-warning hover:opacity-90 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                >
+                  {t.serviceDesk.management.saveInternalNoteBtn}
+                </button>
+              </form>
+            </div>
+          )}
         </div>
       </div>
     </div>

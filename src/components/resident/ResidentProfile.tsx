@@ -17,6 +17,8 @@ import { Modal } from '../common/Modal';
 
 export function ResidentProfile() {
   const {
+    authUser,
+    canAccessManagement,
     people,
     apartments,
     activeApartmentId,
@@ -24,24 +26,32 @@ export function ResidentProfile() {
     toggleNotificationPref,
     updateResidentProfile,
     setPortalMode,
-    setAuthRoute,
+    changePasswordWithApi,
+    logoutWithApi,
     showToast,
   } = useAbr1();
 
   const { t, lang, setLanguage, format, formatNumber, tDomain } = useTranslation();
 
-  const person = people.find((p) => p.id === 'P-1') ?? people[0];
+  const person = people.find((p) => p.id === 'P-1');
   const apt = apartments.find((a) => a.id === activeApartmentId) ?? apartments[0];
 
+  const displayName = authUser?.legalOriginalName ?? person?.fullName ?? '';
+  const displayEmail = authUser?.email ?? person?.email ?? '';
+  const displayPhone = person?.phone ?? '';
+
   const [editOpen, setEditOpen] = useState(false);
-  const [fullName, setFullName] = useState(person?.fullName ?? 'Elena Kovaleva');
-  const [email, setEmail] = useState(person?.email ?? 'e.kovaleva@demo-abr1.tr');
-  const [phone, setPhone] = useState(person?.phone ?? '+90 555 010 00 08');
+  const [fullName, setFullName] = useState(displayName);
+  const [email, setEmail] = useState(displayEmail);
+  const [phone, setPhone] = useState(displayPhone);
 
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [oldPass, setOldPass] = useState('');
   const [newPass, setNewPass] = useState('');
+  const [passError, setPassError] = useState('');
+  const [passSubmitting, setPassSubmitting] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,14 +60,35 @@ export function ResidentProfile() {
     setEditOpen(false);
   };
 
-  const handleSavePassword = (e: React.FormEvent) => {
+  const handleSavePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPass.length < 8) {
-      showToast(t.profile.passLengthError);
+    if (!oldPass) {
+      setPassError(t.auth.loginErrorEmpty);
       return;
     }
+    if (newPass.length < 10) {
+      setPassError(t.profile.passLengthError);
+      return;
+    }
+    setPassError('');
+    setPassSubmitting(true);
+    const res = await changePasswordWithApi(oldPass, newPass);
+    setPassSubmitting(false);
+
+    if (!res.ok) {
+      if (res.code === 'INVALID_CURRENT_PASSWORD') {
+        setPassError(t.auth.invalidCredentials);
+      } else if (res.code === 'WEAK_PASSWORD') {
+        setPassError(t.profile.passLengthError);
+      } else {
+        setPassError(res.message);
+      }
+      return;
+    }
+
     setOldPass('');
     setNewPass('');
+    setPassError('');
     setPasswordOpen(false);
     showToast(t.profile.passUpdatedToast);
   };
@@ -87,24 +118,26 @@ export function ResidentProfile() {
       <div className="bg-surface-card border border-outline rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 rounded-full bg-primary text-on-primary text-lg font-bold flex items-center justify-center shrink-0">
-            {getInitials(person?.fullName ?? 'Elena Kovaleva')}
+            {getInitials(displayName || apt.id)}
           </div>
           <div>
-            <h2 className="text-lg font-bold text-primary">{person?.fullName}</h2>
+            <h2 className="text-lg font-bold text-primary">{displayName}</h2>
             <div className="text-xs text-on-surface-muted mt-0.5">
-              <bdi dir="ltr">{person?.email}</bdi>
+              <bdi dir="ltr">{displayEmail}</bdi>
             </div>
-            <div className="text-xs text-on-surface-muted tabular-nums">
-              <bdi dir="ltr">{person?.phone}</bdi>
-            </div>
+            {displayPhone && (
+              <div className="text-xs text-on-surface-muted tabular-nums">
+                <bdi dir="ltr">{displayPhone}</bdi>
+              </div>
+            )}
           </div>
         </div>
         <button
           type="button"
           onClick={() => {
-            setFullName(person?.fullName ?? '');
-            setEmail(person?.email ?? '');
-            setPhone(person?.phone ?? '');
+            setFullName(displayName);
+            setEmail(displayEmail);
+            setPhone(displayPhone);
             setEditOpen(true);
           }}
           className="self-start sm:self-center px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer"
@@ -236,21 +269,26 @@ export function ResidentProfile() {
         <div className="flex flex-wrap gap-2.5">
           <button
             type="button"
-            onClick={() => setPasswordOpen(true)}
+            onClick={() => {
+              setPassError('');
+              setPasswordOpen(true);
+            }}
             className="px-4 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-2 cursor-pointer"
           >
             <KeyRound className="w-4 h-4 text-secondary" />
             {t.profile.changePasswordBtn}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setPortalMode('management')}
-            className="px-4 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-2 cursor-pointer"
-          >
-            <Building2 className="w-4 h-4 text-accent" />
-            {t.profile.goManagementBtn}
-          </button>
+          {canAccessManagement && (
+            <button
+              type="button"
+              onClick={() => setPortalMode('management')}
+              className="px-4 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-2 cursor-pointer"
+            >
+              <Building2 className="w-4 h-4 text-accent" />
+              {t.profile.goManagementBtn}
+            </button>
+          )}
         </div>
 
         <button
@@ -313,12 +351,18 @@ export function ResidentProfile() {
       {/* Change Password Modal */}
       <Modal open={passwordOpen} onClose={() => setPasswordOpen(false)} title={t.profile.passwordModalTitle}>
         <form onSubmit={handleSavePassword} className="space-y-4">
+          {passError && (
+            <div className="p-3 rounded-lg bg-danger-surface text-danger text-xs font-medium">
+              {passError}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.profile.currentPassLabel}
             </label>
             <input
               type="password"
+              autoComplete="current-password"
               dir="ltr"
               value={oldPass}
               onChange={(e) => setOldPass(e.target.value)}
@@ -331,6 +375,7 @@ export function ResidentProfile() {
             </label>
             <input
               type="password"
+              autoComplete="new-password"
               dir="ltr"
               value={newPass}
               onChange={(e) => setNewPass(e.target.value)}
@@ -339,7 +384,8 @@ export function ResidentProfile() {
           </div>
           <button
             type="submit"
-            className="w-full py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold cursor-pointer"
+            disabled={passSubmitting}
+            className="w-full py-2.5 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold cursor-pointer"
           >
             {t.profile.updatePassBtn}
           </button>
@@ -362,12 +408,14 @@ export function ResidentProfile() {
             </button>
             <button
               type="button"
-              onClick={() => {
+              disabled={signingOut}
+              onClick={async () => {
+                setSigningOut(true);
+                await logoutWithApi();
+                setSigningOut(false);
                 setSignOutOpen(false);
-                setAuthRoute('login');
-                setPortalMode('auth');
               }}
-              className="flex-1 py-2.5 rounded-xl bg-danger text-white text-xs font-semibold cursor-pointer"
+              className="flex-1 py-2.5 rounded-xl bg-danger disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
             >
               {t.profile.signOutConfirmBtn}
             </button>

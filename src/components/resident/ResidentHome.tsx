@@ -19,7 +19,7 @@ export function ResidentHome() {
     activeApartmentId,
     transactions,
     announcements,
-    requests,
+    serviceDeskRequests,
     setResidentRoute,
     setSelectedTransactionId,
     setSelectedAnnouncementId,
@@ -49,8 +49,8 @@ export function ResidentHome() {
   const latestAnn = visibleAnnouncements[0];
   const latestAnnLoc = latestAnn ? localizeAnn(latestAnn) : null;
 
-  const activeAptRequests = requests.filter(
-    (r) => r.apartmentId === activeApartmentId && r.status !== 'Закрыта' && r.status !== 'Отменена'
+  const activeAptRequests = serviceDeskRequests.filter(
+    (r) => r.status !== 'CLOSED' && r.status !== 'CANCELLED'
   );
 
   const hasDebt = apt.balance > 0;
@@ -84,9 +84,9 @@ export function ResidentHome() {
           >
             <span className="tabular-nums">
               {t.home.activeRequestPill}{' '}
-              <bdi dir="ltr">{activeAptRequests[0].id}</bdi>
+              <bdi dir="ltr">{activeAptRequests[0].requestCode}</bdi>
             </span>
-            <span>· {tDomain('requestStatus', activeAptRequests[0].status)}</span>
+            <span>· {t.serviceDesk.statuses[activeAptRequests[0].status]}</span>
             <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
           </button>
         )}

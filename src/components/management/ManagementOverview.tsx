@@ -26,7 +26,8 @@ export function ManagementOverview() {
   const {
     apartments,
     transactions,
-    requests,
+    serviceDeskRequests,
+    hasServiceDeskAccess,
     setManagementRoute,
     setSelectedAdminApartmentId,
     setSelectedRequestId,
@@ -42,7 +43,6 @@ export function ManagementOverview() {
     formatPercent,
     plural,
     localizeTx,
-    localizeReq,
   } = useTranslation();
 
   const [period, setPeriod] = useState<'2026-11' | '2026-Q4' | '2026'>('2026-11');
@@ -65,7 +65,9 @@ export function ManagementOverview() {
     .filter((item) => item.kind === 'expense' && item.periodKey === '2026-11')
     .reduce((s, item) => s + item.amount, 33600);
 
-  const openReqs = requests.filter((r) => r.status !== 'Закрыта' && r.status !== 'Отменена');
+  const openReqs = hasServiceDeskAccess
+    ? serviceDeskRequests.filter((r) => r.status !== 'CLOSED' && r.status !== 'CANCELLED')
+    : [];
   const recentPayments = transactions.filter((item) => item.kind === 'payment').slice(0, 5);
   const debtorApts = apartments.filter((a) => a.balance > 0);
 
@@ -196,20 +198,22 @@ export function ManagementOverview() {
           <div className="text-xs text-on-surface-muted mt-1">{t.management.overview.kpiExpensesSub}</div>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setManagementRoute('maintenance')}
-          className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 text-start transition-colors cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-xs text-on-surface-muted">
-            <span>{t.management.overview.kpiOpenRequests}</span>
-            <Wrench className="w-4 h-4 text-warning-text" />
-          </div>
-          <div className="text-2xl font-bold text-primary mt-1.5 tabular-nums">
-            {formatNumber(openReqs.length)}
-          </div>
-          <div className="text-xs text-on-surface-muted mt-1">{t.management.overview.kpiOpenRequestsSub}</div>
-        </button>
+        {hasServiceDeskAccess && (
+          <button
+            type="button"
+            onClick={() => setManagementRoute('maintenance')}
+            className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 text-start transition-colors cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-xs text-on-surface-muted">
+              <span>{t.management.overview.kpiOpenRequests}</span>
+              <Wrench className="w-4 h-4 text-warning-text" />
+            </div>
+            <div className="text-2xl font-bold text-primary mt-1.5 tabular-nums">
+              {formatNumber(openReqs.length)}
+            </div>
+            <div className="text-xs text-on-surface-muted mt-1">{t.management.overview.kpiOpenRequestsSub}</div>
+          </button>
+        )}
       </div>
 
       {/* Chart + Debt by Block */}
@@ -378,44 +382,54 @@ export function ManagementOverview() {
           </div>
         </section>
 
-        <section className="lg:col-span-5 bg-surface-card border border-outline rounded-2xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-bold text-primary">{t.management.overview.activeRequestsTitle}</h2>
-            <button
-              type="button"
-              onClick={() => setManagementRoute('maintenance')}
-              className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer"
-            >
-              {t.management.overview.serviceDeskBtn}
-              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-            </button>
-          </div>
-          <div className="space-y-2.5">
-            {openReqs.slice(0, 4).map((req) => {
-              const reqLoc = localizeReq(req);
-              return (
-                <button
-                  key={req.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedRequestId(req.id);
-                    setManagementRoute('maintenance-details');
-                  }}
-                  className="w-full p-3 rounded-xl bg-surface hover:bg-accent-surface/50 border border-outline text-start flex items-center justify-between gap-2 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-primary truncate">{reqLoc.title}</div>
-                    <div className="text-[11px] text-on-surface-muted mt-0.5 tabular-nums">
-                      <bdi dir="ltr">{req.id}</bdi> · {t.common.aptShort}{' '}
-                      <bdi dir="ltr">{req.apartmentId}</bdi> · {reqLoc.status}
+        {hasServiceDeskAccess && (
+          <section className="lg:col-span-5 bg-surface-card border border-outline rounded-2xl p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-base font-bold text-primary">{t.management.overview.activeRequestsTitle}</h2>
+              <button
+                type="button"
+                onClick={() => setManagementRoute('maintenance')}
+                className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer"
+              >
+                {t.management.overview.serviceDeskBtn}
+                <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+              </button>
+            </div>
+            <div className="space-y-2.5">
+              {openReqs.length === 0 ? (
+                <p className="text-xs text-on-surface-muted">{t.serviceDesk.management.noRequests}</p>
+              ) : (
+                openReqs.slice(0, 4).map((req) => (
+                  <button
+                    key={req.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedRequestId(req.id);
+                      setManagementRoute('maintenance-details');
+                    }}
+                    className="w-full p-3 rounded-xl bg-surface hover:bg-accent-surface/50 border border-outline text-start flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-primary truncate">{req.title}</div>
+                      <div className="text-[11px] text-on-surface-muted mt-0.5 tabular-nums">
+                        <bdi dir="ltr">{req.requestCode}</bdi> ·{' '}
+                        {req.apartmentId ? (
+                          <>
+                            {t.common.aptShort} <bdi dir="ltr">{req.apartmentId}</bdi>
+                          </>
+                        ) : (
+                          t.serviceDesk.locations[req.locationArea]
+                        )}{' '}
+                        · {t.serviceDesk.statuses[req.status]}
+                      </div>
                     </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-on-surface-muted shrink-0 rtl:rotate-180" />
-                </button>
-              );
-            })}
-          </div>
-        </section>
+                    <ArrowRight className="w-4 h-4 text-on-surface-muted shrink-0 rtl:rotate-180" />
+                  </button>
+                ))
+              )}
+            </div>
+          </section>
+        )}
       </div>
     </div>
   );

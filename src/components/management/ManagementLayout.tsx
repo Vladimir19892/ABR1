@@ -7,6 +7,7 @@ import {
   Globe,
   Home,
   LayoutDashboard,
+  LogOut,
   Megaphone,
   Menu,
   Search,
@@ -28,19 +29,39 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
     setManagementRoute,
     setPortalMode,
     setResidentRoute,
+    authUser,
+    activeApartmentId,
+    logoutWithApi,
     apartments,
-    requests,
+    serviceDeskRequests,
+    hasServiceDeskAccess,
     setSelectedAdminApartmentId,
     setSelectedRequestId,
   } = useAbr1();
 
   const { t, lang, setLanguage, format, formatDate, formatNumber } = useTranslation();
 
+  const isManager = Boolean(authUser?.roles.includes('MANAGER'));
+  const isAccountant = Boolean(authUser?.roles.includes('ACCOUNTANT'));
+  const isStaffOnly = Boolean(
+    authUser &&
+      authUser.roles.includes('MAINTENANCE_STAFF') &&
+      !isManager &&
+      !isAccountant
+  );
+
+  const hasResidentPortalAccess = Boolean(
+    authUser &&
+      (authUser.apartments.length > 0 ||
+        authUser.roles.includes('PROPERTY_OWNER') ||
+        authUser.roles.includes('TENANT_RESIDENT'))
+  );
+
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [quickSearch, setQuickSearch] = useState('');
 
-  const openRequestsCount = requests.filter(
-    (r) => r.status !== 'Закрыта' && r.status !== 'Отменена'
+  const openRequestsCount = serviceDeskRequests.filter(
+    (r) => r.status !== 'CLOSED' && r.status !== 'CANCELLED'
   ).length;
 
   const isFinanceActive =
@@ -50,66 +71,126 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
     managementRoute === 'finances-debts' ||
     managementRoute === 'finances-expenses';
 
-  const navItems: {
+  const allNavItems: {
     id: ManagementRoute;
     label: string;
     Icon: typeof LayoutDashboard;
     active: boolean;
     badge?: number;
+    visible: boolean;
   }[] = [
-    { id: 'overview', label: t.management.nav.overview, Icon: LayoutDashboard, active: managementRoute === 'overview' },
+    {
+      id: 'overview',
+      label: t.management.nav.overview,
+      Icon: LayoutDashboard,
+      active: managementRoute === 'overview',
+      visible: isManager || isAccountant,
+    },
     {
       id: 'apartments',
       label: t.management.nav.apartments,
       Icon: Building2,
       active: managementRoute === 'apartments' || managementRoute === 'apartment-details',
+      visible: isManager || isAccountant,
     },
-    { id: 'residents', label: t.management.nav.residents, Icon: Users, active: managementRoute === 'residents' },
-    { id: 'finances', label: t.management.nav.finances, Icon: CreditCard, active: isFinanceActive },
+    {
+      id: 'residents',
+      label: t.management.nav.residents,
+      Icon: Users,
+      active: managementRoute === 'residents',
+      visible: isManager,
+    },
+    {
+      id: 'finances',
+      label: t.management.nav.finances,
+      Icon: CreditCard,
+      active: isFinanceActive,
+      visible: isManager || isAccountant,
+    },
     {
       id: 'maintenance',
-      label: t.management.nav.maintenance,
+      label: isStaffOnly ? t.serviceDesk.management.staffTitle : t.management.nav.maintenance,
       Icon: Wrench,
       active: managementRoute === 'maintenance' || managementRoute === 'maintenance-details',
       badge: openRequestsCount,
+      visible: hasServiceDeskAccess && (isManager || Boolean(authUser?.roles.includes('MAINTENANCE_STAFF'))),
     },
-    { id: 'announcements', label: t.management.nav.announcements, Icon: Megaphone, active: managementRoute === 'announcements' },
-    { id: 'documents', label: t.management.nav.documents, Icon: FileText, active: managementRoute === 'documents' },
-    { id: 'reports', label: t.management.nav.reports, Icon: BarChart3, active: managementRoute === 'reports' },
-    { id: 'settings', label: t.management.nav.settings, Icon: Settings, active: managementRoute === 'settings' },
+    {
+      id: 'announcements',
+      label: t.management.nav.announcements,
+      Icon: Megaphone,
+      active: managementRoute === 'announcements',
+      visible: isManager,
+    },
+    {
+      id: 'documents',
+      label: t.management.nav.documents,
+      Icon: FileText,
+      active: managementRoute === 'documents',
+      visible: isManager,
+    },
+    {
+      id: 'reports',
+      label: t.management.nav.reports,
+      Icon: BarChart3,
+      active: managementRoute === 'reports',
+      visible: isManager || isAccountant,
+    },
+    {
+      id: 'settings',
+      label: t.management.nav.settings,
+      Icon: Settings,
+      active: managementRoute === 'settings',
+      visible: isManager,
+    },
   ];
+
+  const navItems = allNavItems.filter((item) => item.visible);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const q = quickSearch.trim().toLowerCase();
     if (!q) return;
 
-    const aptMatch = apartments.find(
-      (a) => a.id.toLowerCase() === q || a.ownerName.toLowerCase().includes(q)
-    );
-    if (aptMatch) {
-      setSelectedAdminApartmentId(aptMatch.id);
-      setManagementRoute('apartment-details');
-      setQuickSearch('');
-      return;
+    if (!isStaffOnly) {
+      const aptMatch = apartments.find(
+        (a) => a.id.toLowerCase() === q || a.ownerName.toLowerCase().includes(q)
+      );
+      if (aptMatch) {
+        setSelectedAdminApartmentId(aptMatch.id);
+        setManagementRoute('apartment-details');
+        setQuickSearch('');
+        return;
+      }
     }
 
-    const reqMatch = requests.find(
-      (r) => r.id.toLowerCase().includes(q) || r.title.toLowerCase().includes(q)
-    );
-    if (reqMatch) {
-      setSelectedRequestId(reqMatch.id);
-      setManagementRoute('maintenance-details');
-      setQuickSearch('');
-      return;
+    if (hasServiceDeskAccess && (isManager || authUser?.roles.includes('MAINTENANCE_STAFF'))) {
+      const reqMatch = serviceDeskRequests.find(
+        (r) =>
+          r.requestCode.toLowerCase().includes(q) ||
+          r.title.toLowerCase().includes(q) ||
+          r.description.toLowerCase().includes(q)
+      );
+      if (reqMatch) {
+        setSelectedRequestId(reqMatch.id);
+        setManagementRoute('maintenance-details');
+        setQuickSearch('');
+        return;
+      }
     }
 
-    setManagementRoute('apartments');
+    if (isStaffOnly) {
+      setManagementRoute('maintenance');
+    } else {
+      setManagementRoute('apartments');
+    }
   };
 
   const currentRouteTitle =
     managementRoute === 'apartments'
       ? format(t.management.routeTitles.apartments, { count: formatNumber(apartments.length) })
+      : isStaffOnly && (managementRoute === 'maintenance' || managementRoute === 'maintenance-details')
+      ? t.serviceDesk.management.staffTitle
       : t.management.routeTitles[managementRoute];
 
   const sidebarContent = (
@@ -167,19 +248,31 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
       </nav>
 
       <div className="p-3 border-t border-outline space-y-2">
+        {hasResidentPortalAccess && (
+          <button
+            type="button"
+            onClick={() => {
+              setResidentRoute('home');
+              setPortalMode('resident');
+            }}
+            className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <Home className="w-4 h-4 text-accent shrink-0" />
+            {format(t.management.backToResident, { apt: activeApartmentId })}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => {
-            setResidentRoute('home');
-            setPortalMode('resident');
+            void logoutWithApi();
           }}
-          className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          className="w-full px-3 py-2 rounded-xl border border-outline bg-surface hover:bg-danger-surface hover:text-danger text-xs font-semibold text-on-surface-muted flex items-center justify-center gap-2 transition-colors cursor-pointer"
         >
-          <Home className="w-4 h-4 text-accent shrink-0" />
-          {format(t.management.backToResident, { apt: 'A-8' })}
+          <LogOut className="w-3.5 h-3.5 rtl:rotate-180 shrink-0" />
+          {t.profile.signOutBtn}
         </button>
-        <div className="px-2 pt-1 text-[11px] text-on-surface-muted">
-          {t.management.managerLine}
+        <div className="px-2 pt-1 text-[11px] text-on-surface-muted truncate">
+          {authUser?.legalOriginalName ?? t.management.managerLine}
         </div>
       </div>
     </div>
