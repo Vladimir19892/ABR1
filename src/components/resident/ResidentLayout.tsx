@@ -29,13 +29,18 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
     activeApartmentId,
     authUser,
     canAccessManagement,
+    canViewActiveApartmentFinances,
     announcements,
   } = useAbr1();
 
   const { t, lang, setLanguage } = useTranslation();
   const displayName = authUser?.legalOriginalName ?? activeApartmentId;
+  const activeBlockAudience = activeApartmentId.startsWith('B-') ? 'Блок B' : 'Блок A';
   const unreadCount = announcements.filter(
-    (a) => a.status === 'Опубликовано' && (a.audience === 'Все жильцы' || a.audience === 'Блок A') && !a.readByResident
+    (a) =>
+      a.status === 'Опубликовано' &&
+      (a.audience === 'Все жильцы' || a.audience === activeBlockAudience) &&
+      !a.readByResident
   ).length;
 
   const isPaymentsActive =
@@ -55,7 +60,9 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
 
   const navItems: { id: ResidentRoute; label: string; Icon: typeof Home; active: boolean; badge?: number }[] = [
     { id: 'home', label: t.nav.home, Icon: Home, active: residentRoute === 'home' },
-    { id: 'payments', label: t.nav.payments, Icon: CreditCard, active: isPaymentsActive },
+    ...(canViewActiveApartmentFinances
+      ? [{ id: 'payments' as ResidentRoute, label: t.nav.payments, Icon: CreditCard, active: isPaymentsActive }]
+      : []),
     { id: 'requests', label: t.nav.requests, Icon: Wrench, active: isRequestsActive },
     { id: 'announcements', label: t.nav.news, Icon: Megaphone, active: isNewsActive, badge: unreadCount },
     { id: 'profile', label: t.nav.profile, Icon: User, active: residentRoute === 'profile' },
@@ -78,7 +85,8 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
                   <bdi dir="ltr">{t.common.complexShort}</bdi>
                 </div>
                 <div className="text-[11px] text-on-surface-muted tabular-nums truncate">
-                  {t.common.aptShort} <bdi dir="ltr">{activeApartmentId}</bdi> · {t.common.blockA}
+                  {t.common.aptShort} <bdi dir="ltr">{activeApartmentId}</bdi> ·{' '}
+                  {activeApartmentId.startsWith('B-') ? t.common.blockB : t.common.blockA}
                 </div>
               </div>
             </button>

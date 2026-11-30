@@ -5,3 +5,7 @@
 # Example future secrets (not required in Stage 1):
 # SESSION_PEPPER="replace-with-local-dev-random-hex"
 # D1_BACKUP_API_TOKEN=""
+
+# TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE
+# Local development emergency recovery key for the Master Account only (never commit real keys):
+# DEV_MASTER_EMERGENCY_KEY=""

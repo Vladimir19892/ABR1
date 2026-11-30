@@ -19,6 +19,7 @@ export function SearchExplore() {
     announcements,
     documents,
     activeApartmentId,
+    canViewActiveApartmentFinances,
     setResidentRoute,
     setSelectedTransactionId,
     setSelectedRequestId,
@@ -47,9 +48,11 @@ export function SearchExplore() {
 
   const availablePeriods = useMemo(() => {
     const keys = new Set<string>();
-    for (const item of transactions) {
-      if (item.apartmentId === activeApartmentId && /^\d{4}-\d{2}$/.test(item.periodKey)) {
-        keys.add(item.periodKey);
+    if (canViewActiveApartmentFinances) {
+      for (const item of transactions) {
+        if (item.apartmentId === activeApartmentId && /^\d{4}-\d{2}$/.test(item.periodKey)) {
+          keys.add(item.periodKey);
+        }
       }
     }
     for (const r of serviceDeskRequests) {
@@ -57,7 +60,7 @@ export function SearchExplore() {
       if (/^\d{4}-\d{2}$/.test(ym)) keys.add(ym);
     }
     return Array.from(keys).sort((a, b) => b.localeCompare(a));
-  }, [transactions, serviceDeskRequests, activeApartmentId]);
+  }, [transactions, serviceDeskRequests, activeApartmentId, canViewActiveApartmentFinances]);
 
   const recentSearches = useMemo(
     () => Array.from(new Set([...customTerms, ...t.search.recentTerms])).slice(0, 4),
@@ -66,10 +69,12 @@ export function SearchExplore() {
 
   const aptTxs = useMemo(
     () =>
-      transactions
-        .filter((item) => item.apartmentId === activeApartmentId)
-        .filter((item) => (periodFilter === 'all' ? true : item.periodKey === periodFilter)),
-    [transactions, activeApartmentId, periodFilter]
+      canViewActiveApartmentFinances
+        ? transactions
+            .filter((item) => item.apartmentId === activeApartmentId)
+            .filter((item) => (periodFilter === 'all' ? true : item.periodKey === periodFilter))
+        : [],
+    [transactions, activeApartmentId, periodFilter, canViewActiveApartmentFinances]
   );
 
   const aptReqs = useMemo(
@@ -80,20 +85,27 @@ export function SearchExplore() {
     [serviceDeskRequests, periodFilter]
   );
 
+  const activeBlockAudience = activeApartmentId.startsWith('B-') ? 'Блок B' : 'Блок A';
+
   const visibleAnns = useMemo(
     () =>
       announcements.filter(
-        (a) => a.status === 'Опубликовано' && (a.audience === 'Все жильцы' || a.audience === 'Блок A')
+        (a) =>
+          a.status === 'Опубликовано' &&
+          (a.audience === 'Все жильцы' || a.audience === activeBlockAudience)
       ),
-    [announcements]
+    [announcements, activeBlockAudience]
   );
 
   const visibleDocs = useMemo(
     () =>
       documents.filter(
-        (d) => d.visibility === 'Все жильцы' || d.visibility === 'Собственники' || d.visibility === 'Блок A'
+        (d) =>
+          d.visibility === 'Все жильцы' ||
+          d.visibility === 'Собственники' ||
+          d.visibility === activeBlockAudience
       ),
-    [documents]
+    [documents, activeBlockAudience]
   );
 
   const q = query.trim().toLowerCase();
@@ -226,7 +238,9 @@ export function SearchExplore() {
           {(
             [
               { id: 'all', label: t.search.tabAll },
-              { id: 'payments', label: t.search.tabPayments },
+              ...(canViewActiveApartmentFinances
+                ? [{ id: 'payments' as const, label: t.search.tabPayments }]
+                : []),
               { id: 'requests', label: t.search.tabRequests },
               { id: 'news', label: t.search.tabNews },
               { id: 'docs', label: t.search.tabDocs },

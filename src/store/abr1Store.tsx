@@ -44,12 +44,12 @@ import {
 import {
   activateAccount,
   changeAccountPassword,
+  clearMemoryAuthTokens,
   completeAccountRecovery,
   fetchAuthSession,
   loginAccount,
   logoutAccount,
   requestAccountRecovery,
-  setMemoryCsrfToken,
 } from '../services/apiClient';
 import { listServiceDeskRequests } from '../services/serviceDeskApi';
 import { formatMonthYearForLocale, formatTRY, getNowFormatted, getTodayFormatted } from '../utils/formatters';
@@ -118,6 +118,7 @@ interface Abr1ContextValue extends PersistedState {
   authUser: AuthUser | null;
   authLoading: boolean;
   canAccessManagement: boolean;
+  canViewActiveApartmentFinances: boolean;
   loginWithApi: (
     identifier: string,
     password: string,
@@ -271,6 +272,12 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
   const canAccessManagement = Boolean(
     authUser && authUser.roles.some((role) => MANAGEMENT_ROLES.includes(role))
   );
+  const canViewActiveApartmentFinances = Boolean(
+    authUser &&
+      (authUser.roles.includes('MANAGER') ||
+        authUser.roles.includes('ACCOUNTANT') ||
+        primaryApartment?.canViewFinances)
+  );
   const hasServiceDeskAccess = Boolean(
     authUser && authUser.roles.some((role) => SERVICE_DESK_ROLES.includes(role))
   );
@@ -337,7 +344,7 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
   };
 
   const handleSessionExpired = () => {
-    setMemoryCsrfToken(null);
+    clearMemoryAuthTokens();
     setAuthUser(null);
     setServiceDeskRequests([]);
     setSelectedRequestId('');
@@ -1123,6 +1130,7 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
         authUser,
         authLoading,
         canAccessManagement,
+        canViewActiveApartmentFinances,
         loginWithApi,
         logoutWithApi,
         changePasswordWithApi,

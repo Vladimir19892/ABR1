@@ -33,12 +33,12 @@ export function ResidentProfile() {
 
   const { t, lang, setLanguage, format, formatNumber, tDomain } = useTranslation();
 
-  const person = people.find((p) => p.id === 'P-1');
+  const activeAptRel = authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ?? null;
   const apt = apartments.find((a) => a.id === activeApartmentId) ?? apartments[0];
 
-  const displayName = authUser?.legalOriginalName ?? person?.fullName ?? '';
-  const displayEmail = authUser?.email ?? person?.email ?? '';
-  const displayPhone = person?.phone ?? '';
+  const displayName = authUser?.legalOriginalName ?? '';
+  const displayEmail = authUser?.email ?? '';
+  const displayPhone = '';
 
   const [editOpen, setEditOpen] = useState(false);
   const [fullName, setFullName] = useState(displayName);
@@ -101,11 +101,15 @@ export function ResidentProfile() {
     'announcements',
   ];
 
-  const roleText = person
-    ? person.apartments.length > 1 && person.role === 'owner'
-      ? format(t.domain.personRoleMultiOwner, { count: formatNumber(person.apartments.length) })
-      : tDomain('personRole', person.role)
-    : tDomain('personRole', 'owner');
+  const isTenantProfile =
+    activeAptRel?.relationshipType === 'tenant' ||
+    Boolean(authUser?.roles.includes('TENANT_RESIDENT') && !authUser?.roles.includes('PROPERTY_OWNER'));
+  const aptCount = authUser?.apartments.length ?? 0;
+  const roleText = isTenantProfile
+    ? tDomain('personRole', 'tenant')
+    : aptCount > 1
+      ? format(t.domain.personRoleMultiOwner, { count: formatNumber(aptCount) })
+      : tDomain('personRole', 'owner');
 
   return (
     <div className="max-w-3xl mx-auto space-y-5">

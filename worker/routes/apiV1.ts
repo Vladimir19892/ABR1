@@ -22,6 +22,8 @@ import {
   handleGetMe,
   handleRecovery,
 } from './auth';
+// TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE
+import { handleDevMasterEmergencyAccess } from '../security/devMasterEmergency';
 import { handleHealthCheck } from './health';
 import {
   handleDeleteAttachment,
@@ -60,6 +62,10 @@ export async function routeApiV1(
   if (path === '/api/v1/auth/change-password') return handleChangePassword(request, env, ctx);
   if (path === '/api/v1/auth/activate') return handleActivateAccount(request, env, ctx);
   if (path === '/api/v1/auth/recovery') return handleRecovery(request, env, ctx);
+  // TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE
+  if (path === '/api/v1/auth/dev-master-emergency') {
+    return handleDevMasterEmergencyAccess(request, env, ctx);
+  }
   if (path === '/api/v1/me') return handleGetMe(request, env, ctx);
 
   // Stage 3: Service Desk endpoints

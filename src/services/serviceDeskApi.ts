@@ -1,4 +1,10 @@
-import { apiRequest, getMemoryCsrfToken, type ApiResponse } from './apiClient';
+import {
+  apiRequest,
+  getMemoryCsrfToken,
+  getNativeApkAuthHeaders,
+  resolveApiUrl,
+  type ApiResponse,
+} from './apiClient';
 import type {
   ServiceDeskAttachmentItem,
   ServiceDeskCategory,
@@ -225,9 +231,18 @@ export function uploadRequestAttachment(
     formData.append('file', file, file.name);
 
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/v1/requests/${encodeURIComponent(requestId)}/attachments`, true);
+    xhr.open(
+      'POST',
+      resolveApiUrl(`/api/v1/requests/${encodeURIComponent(requestId)}/attachments`),
+      true
+    );
     xhr.withCredentials = true;
     xhr.setRequestHeader('Accept', 'application/json');
+
+    const apkHeaders = getNativeApkAuthHeaders();
+    for (const [k, v] of Object.entries(apkHeaders)) {
+      xhr.setRequestHeader(k, v);
+    }
 
     const csrfToken = getMemoryCsrfToken();
     if (csrfToken) {
@@ -292,10 +307,13 @@ export async function fetchAttachmentBlob(
   const qs = download ? '?download=1' : '';
   try {
     const res = await fetch(
-      `/api/v1/requests/${encodeURIComponent(requestId)}/attachments/${encodeURIComponent(attachmentId)}/file${qs}`,
+      resolveApiUrl(
+        `/api/v1/requests/${encodeURIComponent(requestId)}/attachments/${encodeURIComponent(attachmentId)}/file${qs}`
+      ),
       {
         method: 'GET',
         credentials: 'include',
+        headers: getNativeApkAuthHeaders(),
       }
     );
     if (!res.ok) {

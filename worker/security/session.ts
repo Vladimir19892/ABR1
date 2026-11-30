@@ -5,6 +5,13 @@ const REMEMBER_ME_TTL_SECONDS = 14 * 24 * 60 * 60; // 14 days
 const SHORT_SESSION_TTL_SECONDS = 12 * 60 * 60; // 12 hours
 const ACTIVITY_TOUCH_INTERVAL_MS = 60 * 1000;
 
+const NATIVE_APK_ALLOWED_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+  'https://appassets.androidplatform.net',
+]);
+
 export interface ActiveSession {
   id: string;
   personId: string;
@@ -52,6 +59,110 @@ export function parseSessionCookie(request: Request, env: Partial<Env>): string 
   return null;
 }
 
+export function parseBearerSessionToken(request: Request): string | null {
+  const authHeader = request.headers.get('authorization');
+  if (!authHeader) return null;
+  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!match) return null;
+  const token = match[1].trim();
+  return token.length >= 16 ? token : null;
+}
+
+function getConfiguredAllowedOrigins(env?: Partial<Env>): Set<string> {
+  const out = new Set<string>(NATIVE_APK_ALLOWED_ORIGINS);
+  const raw = env?.ALLOWED_ORIGINS ?? '';
+  for (const item of raw.split(',')) {
+    const trimmed = item.trim();
+    if (!trimmed) continue;
+    try {
+      out.add(new URL(trimmed).origin);
+    } catch {
+      // Ignore malformed origin entries
+    }
+  }
+  return out;
+}
+
+function isLocalLoopbackOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    return (
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '10.0.2.2'
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function isNativeWebViewOrigin(request: Request): boolean {
+  const origin = request.headers.get('origin')?.trim() ?? '';
+  if (NATIVE_APK_ALLOWED_ORIGINS.has(origin)) {
+    return true;
+  }
+  const clientPlatform = request.headers.get('x-client-platform')?.trim().toLowerCase();
+  if (clientPlatform === 'android-apk') {
+    // Allow bearer handoff for native Android APK clients whether Origin is Capacitor localhost or absent.
+    return !origin || NATIVE_APK_ALLOWED_ORIGINS.has(origin) || isLocalLoopbackOrigin(origin);
+  }
+  return false;
+}
+
+function getEffectiveRequestOrigins(request: Request, env?: Partial<Env>): Set<string> {
+  const url = new URL(request.url);
+  const origins = new Set<string>([url.origin]);
+
+  for (const allowed of getConfiguredAllowedOrigins(env)) {
+    origins.add(allowed);
+  }
+
+  if (env?.APP_ENV !== 'local') {
+    return origins;
+  }
+
+  const host = request.headers.get('host')?.trim();
+  const fwdHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
+
+  if (host) {
+    origins.add(`http://${host}`);
+    origins.add(`https://${host}`);
+  }
+  if (fwdHost) {
+    origins.add(`http://${fwdHost}`);
+    origins.add(`https://${fwdHost}`);
+  }
+
+  const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
+  const originHeader = request.headers.get('origin')?.trim();
+  if (secFetchSite === 'same-origin' && originHeader) {
+    origins.add(originHeader);
+  }
+  if (originHeader && isLocalLoopbackOrigin(originHeader)) {
+    origins.add(originHeader);
+  }
+  return origins;
+}
+
+export function getAllowedCorsOrigin(request: Request, env?: Partial<Env>): string | null {
+  const origin = request.headers.get('origin')?.trim();
+  if (!origin) return null;
+  const allowedOrigins = getEffectiveRequestOrigins(request, env);
+  return allowedOrigins.has(origin) ? origin : null;
+}
+
+function isCrossOriginAllowedClient(request: Request, env?: Partial<Env>): boolean {
+  const origin = request.headers.get('origin')?.trim();
+  if (!origin) return false;
+  const url = new URL(request.url);
+  if (origin === url.origin) return false;
+  const allowed = getAllowedCorsOrigin(request, env);
+  if (!allowed) return false;
+  // Cross-origin Capacitor/APK/custom origins need SameSite=None over HTTPS.
+  return NATIVE_APK_ALLOWED_ORIGINS.has(origin) || getConfiguredAllowedOrigins(env).has(origin);
+}
+
 export function buildSetSessionCookie(
   request: Request,
   env: Partial<Env>,
@@ -60,7 +171,9 @@ export function buildSetSessionCookie(
 ): string {
   const secure = isSecureTransport(request, env);
   const name = getSessionCookieName(request, env);
-  const sameSite = env.APP_ENV === 'local' && secure ? 'SameSite=None' : 'SameSite=Lax';
+  const useSameSiteNone =
+    secure && (env.APP_ENV === 'local' || isCrossOriginAllowedClient(request, env));
+  const sameSite = useSameSiteNone ? 'SameSite=None' : 'SameSite=Lax';
   const attrs = [
     `${name}=${encodeURIComponent(rawToken)}`,
     'Path=/',
@@ -70,7 +183,7 @@ export function buildSetSessionCookie(
   ];
   if (secure) {
     attrs.push('Secure');
-    if (env.APP_ENV === 'local') {
+    if (useSameSiteNone) {
       attrs.push('Partitioned');
     }
   }
@@ -80,7 +193,9 @@ export function buildSetSessionCookie(
 export function buildClearSessionCookie(request: Request, env: Partial<Env>): string {
   const secure = isSecureTransport(request, env);
   const name = getSessionCookieName(request, env);
-  const sameSite = env.APP_ENV === 'local' && secure ? 'SameSite=None' : 'SameSite=Lax';
+  const useSameSiteNone =
+    secure && (env.APP_ENV === 'local' || isCrossOriginAllowedClient(request, env));
+  const sameSite = useSameSiteNone ? 'SameSite=None' : 'SameSite=Lax';
   const attrs = [
     `${name}=`,
     'Path=/',
@@ -90,7 +205,7 @@ export function buildClearSessionCookie(request: Request, env: Partial<Env>): st
   ];
   if (secure) {
     attrs.push('Secure');
-    if (env.APP_ENV === 'local') {
+    if (useSameSiteNone) {
       attrs.push('Partitioned');
     }
   }
@@ -154,7 +269,9 @@ export async function createSession(
 }
 
 export async function resolveSession(request: Request, env: Env): Promise<SessionResolution> {
-  const rawToken = parseSessionCookie(request, env);
+  const rawCookieToken = parseSessionCookie(request, env);
+  const rawBearerToken = rawCookieToken ? null : parseBearerSessionToken(request);
+  const rawToken = rawCookieToken ?? rawBearerToken;
   if (!rawToken) {
     return { session: null, shouldClearCookie: false };
   }
@@ -179,7 +296,7 @@ export async function resolveSession(request: Request, env: Env): Promise<Sessio
     }>();
 
   if (!row) {
-    return { session: null, shouldClearCookie: true };
+    return { session: null, shouldClearCookie: Boolean(rawCookieToken) };
   }
 
   const nowMs = Date.now();
@@ -190,7 +307,7 @@ export async function resolveSession(request: Request, env: Env): Promise<Sessio
     !Number.isFinite(expiresMs) ||
     expiresMs <= nowMs
   ) {
-    return { session: null, shouldClearCookie: true };
+    return { session: null, shouldClearCookie: Boolean(rawCookieToken) };
   }
 
   const lastActivityMs = Date.parse(row.last_activity_at);
@@ -241,41 +358,13 @@ export async function revokeAllPersonSessions(
   return Number(res.meta?.changes ?? 0);
 }
 
-function getEffectiveRequestOrigins(request: Request, env?: Partial<Env>): Set<string> {
-  const url = new URL(request.url);
-  const origins = new Set<string>([url.origin]);
-
-  if (env?.APP_ENV !== 'local') {
-    return origins;
-  }
-
-  const host = request.headers.get('host')?.trim();
-  const fwdHost = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim();
-
-  if (host) {
-    origins.add(`http://${host}`);
-    origins.add(`https://${host}`);
-  }
-  if (fwdHost) {
-    origins.add(`http://${fwdHost}`);
-    origins.add(`https://${fwdHost}`);
-  }
-
-  const secFetchSite = request.headers.get('sec-fetch-site')?.trim().toLowerCase();
-  const originHeader = request.headers.get('origin')?.trim();
-  if (secFetchSite === 'same-origin' && originHeader) {
-    origins.add(originHeader);
-  }
-  return origins;
-}
-
 export function isSameOriginAllowed(request: Request, env?: Partial<Env>): boolean {
   const allowedOrigins = getEffectiveRequestOrigins(request, env);
-  const origin = request.headers.get('origin');
+  const origin = request.headers.get('origin')?.trim();
   if (origin) {
     return allowedOrigins.has(origin);
   }
-  const referer = request.headers.get('referer');
+  const referer = request.headers.get('referer')?.trim();
   if (referer) {
     try {
       return allowedOrigins.has(new URL(referer).origin);

@@ -15,9 +15,11 @@
     "cf:check": "wrangler deploy --dry-run --env staging && wrangler deploy --dry-run --env production",
     "worker:dev": "wrangler dev --local --port 8787",
     "bootstrap:manager": "tsx scripts/bootstrap-manager.ts",
+    "bootstrap:dev-accounts": "tsx scripts/bootstrap-dev-accounts.ts",
     "test:stage2": "tsx scripts/test-stage2.ts",
     "test:stage3": "tsx scripts/test-stage3.ts",
-    "test:stage4": "tsx scripts/test-stage4.ts"
+    "test:stage4": "tsx scripts/test-stage4.ts",
+    "test:accounts-android": "tsx scripts/test-accounts-and-android.ts"
   },
   "dependencies": {
     "@fontsource/vazirmatn": "^5.3.0",

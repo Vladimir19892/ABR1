@@ -30,6 +30,7 @@ import {
   buildClearSessionCookie,
   buildSetSessionCookie,
   createSession,
+  isNativeWebViewOrigin,
   isSameOriginAllowed,
   resolveSession,
   revokeAllPersonSessions,
@@ -297,11 +298,14 @@ export async function handleAuthLogin(
     requestId: ctx.requestId,
   });
 
+  const nativeShell = isNativeWebViewOrigin(request);
+
   return jsonSuccess(
     {
       authenticated: true,
       user: toPublicUser(actor),
       csrfToken: createdSession.rawCsrfToken,
+      ...(nativeShell ? { sessionToken: createdSession.rawSessionToken } : {}),
       expiresAt: createdSession.expiresAt,
     },
     env,
@@ -506,11 +510,14 @@ export async function handleChangePassword(
     requestId: ctx.requestId,
   });
 
+  const nativeShell = isNativeWebViewOrigin(request);
+
   return jsonSuccess(
     {
       passwordChanged: true,
       revokedSessionsCount: revokedCount,
       csrfToken: freshSession.rawCsrfToken,
+      ...(nativeShell ? { sessionToken: freshSession.rawSessionToken } : {}),
       expiresAt: freshSession.expiresAt,
     },
     env,
@@ -695,12 +702,15 @@ export async function handleActivateAccount(
     requestId: ctx.requestId,
   });
 
+  const nativeShell = isNativeWebViewOrigin(request);
+
   return jsonSuccess(
     {
       activated: true,
       authenticated: true,
       user: toPublicUser(actor),
       csrfToken: session.rawCsrfToken,
+      ...(nativeShell ? { sessionToken: session.rawSessionToken } : {}),
       expiresAt: session.expiresAt,
     },
     env,

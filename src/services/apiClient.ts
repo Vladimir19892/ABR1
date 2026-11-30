@@ -1,5 +1,8 @@
 import { AuthUser } from '../types/abr1';
 
+let csrfTokenMemory: string | null = null;
+let nativeSessionTokenMemory: string | null = null;
+
 export interface ApiMeta {
   requestId: string;
   timestamp: string;
@@ -16,14 +19,79 @@ export type ApiResponse<T> =
   | { ok: true; status: number; data: T; meta?: ApiMeta }
   | { ok: false; status: number; code: string; message: string; details?: Record<string, unknown> };
 
-let csrfTokenMemory: string | null = null;
-
 export function setMemoryCsrfToken(token: string | null): void {
   csrfTokenMemory = token;
 }
 
 export function getMemoryCsrfToken(): string | null {
   return csrfTokenMemory;
+}
+
+export function setMemorySessionToken(token: string | null): void {
+  nativeSessionTokenMemory = token;
+}
+
+export function clearMemoryAuthTokens(): void {
+  csrfTokenMemory = null;
+  nativeSessionTokenMemory = null;
+}
+
+export function isNativeApkShell(): boolean {
+  if (typeof window === 'undefined') return false;
+  const origin = window.location?.origin ?? '';
+  const protocol = window.location?.protocol ?? '';
+  if (
+    protocol === 'capacitor:' ||
+    protocol === 'file:' ||
+    origin === 'https://localhost' ||
+    origin === 'http://localhost' ||
+    origin === 'capacitor://localhost' ||
+    origin === 'https://appassets.androidplatform.net'
+  ) {
+    return true;
+  }
+  const win = window as unknown as {
+    Capacitor?: { isNativePlatform?: () => boolean };
+  };
+  return Boolean(win.Capacitor?.isNativePlatform?.());
+}
+
+export function resolveApiUrl(path: string, baseOverride?: string): string {
+  const rawBase =
+    baseOverride ??
+    ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL ??
+      '/api/v1');
+  const trimmedBase = rawBase.trim().replace(/\/+$/, '') || '/api/v1';
+
+  if (/^https?:\/\//i.test(path)) {
+    return path;
+  }
+
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+
+  if (trimmedBase === '/api/v1') {
+    return normalizedPath;
+  }
+
+  if (trimmedBase.endsWith('/api/v1')) {
+    const suffix = normalizedPath.startsWith('/api/v1')
+      ? normalizedPath.slice('/api/v1'.length)
+      : normalizedPath;
+    return `${trimmedBase}${suffix}`;
+  }
+
+  return `${trimmedBase}${normalizedPath}`;
+}
+
+export function getNativeApkAuthHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (isNativeApkShell()) {
+    headers['X-Client-Platform'] = 'android-apk';
+    if (nativeSessionTokenMemory) {
+      headers.Authorization = `Bearer ${nativeSessionTokenMemory}`;
+    }
+  }
+  return headers;
 }
 
 export async function apiRequest<T>(
@@ -33,6 +101,11 @@ export async function apiRequest<T>(
   const method = (init.method ?? 'GET').toUpperCase();
   const headers = new Headers(init.headers ?? {});
   headers.set('Accept', 'application/json');
+
+  const apkHeaders = getNativeApkAuthHeaders();
+  for (const [k, v] of Object.entries(apkHeaders)) {
+    if (!headers.has(k)) headers.set(k, v);
+  }
 
   if (
     init.body !== undefined &&
@@ -47,7 +120,7 @@ export async function apiRequest<T>(
   }
 
   try {
-    const response = await fetch(path, {
+    const response = await fetch(resolveApiUrl(path), {
       ...init,
       method,
       headers,
@@ -101,6 +174,7 @@ export interface SessionData {
   authenticated: boolean;
   user: AuthUser | null;
   csrfToken: string | null;
+  sessionToken?: string | null;
   expiresAt?: string;
 }
 
@@ -108,6 +182,9 @@ export async function fetchAuthSession(): Promise<ApiResponse<SessionData>> {
   const res = await apiRequest<SessionData>('/api/v1/auth/session', { method: 'GET' });
   if (res.ok) {
     setMemoryCsrfToken(res.data.authenticated ? res.data.csrfToken : null);
+    if (!res.data.authenticated) {
+      setMemorySessionToken(null);
+    }
   }
   return res;
 }
@@ -123,6 +200,9 @@ export async function loginAccount(payload: {
   });
   if (res.ok && res.data.authenticated) {
     setMemoryCsrfToken(res.data.csrfToken);
+    if (res.data.sessionToken && isNativeApkShell()) {
+      setMemorySessionToken(res.data.sessionToken);
+    }
   }
   return res;
 }
@@ -132,7 +212,7 @@ export async function logoutAccount(): Promise<ApiResponse<{ loggedOut: boolean 
     method: 'POST',
     body: JSON.stringify({}),
   });
-  setMemoryCsrfToken(null);
+  clearMemoryAuthTokens();
   return res;
 }
 
@@ -144,6 +224,7 @@ export async function changeAccountPassword(payload: {
     passwordChanged: boolean;
     revokedSessionsCount: number;
     csrfToken: string;
+    sessionToken?: string;
     expiresAt: string;
   }>
 > {
@@ -151,6 +232,7 @@ export async function changeAccountPassword(payload: {
     passwordChanged: boolean;
     revokedSessionsCount: number;
     csrfToken: string;
+    sessionToken?: string;
     expiresAt: string;
   }>('/api/v1/auth/change-password', {
     method: 'POST',
@@ -158,6 +240,9 @@ export async function changeAccountPassword(payload: {
   });
   if (res.ok) {
     setMemoryCsrfToken(res.data.csrfToken);
+    if (res.data.sessionToken && isNativeApkShell()) {
+      setMemorySessionToken(res.data.sessionToken);
+    }
   }
   return res;
 }
@@ -172,6 +257,7 @@ export async function activateAccount(payload: {
     authenticated: boolean;
     user: AuthUser;
     csrfToken: string;
+    sessionToken?: string;
     expiresAt: string;
   }>
 > {
@@ -180,6 +266,7 @@ export async function activateAccount(payload: {
     authenticated: boolean;
     user: AuthUser;
     csrfToken: string;
+    sessionToken?: string;
     expiresAt: string;
   }>('/api/v1/auth/activate', {
     method: 'POST',
@@ -187,6 +274,9 @@ export async function activateAccount(payload: {
   });
   if (res.ok && res.data.authenticated) {
     setMemoryCsrfToken(res.data.csrfToken);
+    if (res.data.sessionToken && isNativeApkShell()) {
+      setMemorySessionToken(res.data.sessionToken);
+    }
   }
   return res;
 }
@@ -213,7 +303,7 @@ export async function completeAccountRecovery(payload: {
     }
   );
   if (res.ok) {
-    setMemoryCsrfToken(null);
+    clearMemoryAuthTokens();
   }
   return res;
 }

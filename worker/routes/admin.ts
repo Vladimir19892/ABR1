@@ -328,11 +328,21 @@ export async function handleAdminSetRoles(
     throw new ApiHttpError(400, 'INVALID_ROLES', 'Provide at least one valid system role.');
   }
 
-  const targetPerson = await env.DB.prepare('SELECT id FROM people WHERE id = ? LIMIT 1')
+  const targetPerson = await env.DB.prepare(
+    'SELECT id, email_normalized FROM people WHERE id = ? LIMIT 1'
+  )
     .bind(targetPersonId)
-    .first<{ id: string }>();
+    .first<{ id: string; email_normalized: string | null }>();
   if (!targetPerson) {
     throw new ApiHttpError(404, 'PERSON_NOT_FOUND', 'Person not found.');
+  }
+
+  if (targetPerson.email_normalized === 'bobgameak@gmail.com' && !nextRoles.includes('MANAGER')) {
+    throw new ApiHttpError(
+      409,
+      'CANNOT_DEMOTE_PROTECTED_MASTER',
+      'The primary ABR1 Master Account cannot be demoted from MANAGER.'
+    );
   }
 
   if (targetPersonId === manager.personId && !nextRoles.includes('MANAGER')) {
