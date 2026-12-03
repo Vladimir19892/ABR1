@@ -112,9 +112,9 @@ export function MaintenanceServiceDesk() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
+    <div className="space-y-5 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0">
           <h1 className="text-xl font-bold text-primary">
             {isManager ? t.serviceDesk.management.title : t.serviceDesk.management.staffTitle}
           </h1>
@@ -123,7 +123,7 @@ export function MaintenanceServiceDesk() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start">
+        <div className="flex flex-wrap items-center gap-2 self-start max-w-full">
           <button
             type="button"
             onClick={() => void refreshServiceDeskRequests()}
@@ -133,7 +133,7 @@ export function MaintenanceServiceDesk() {
             {t.serviceDesk.resident.retryBtn}
           </button>
 
-          <div className="inline-flex rounded-xl border border-outline bg-surface-card p-1">
+          <div className="inline-flex rounded-xl border border-outline bg-surface-card p-1 max-w-full">
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
@@ -159,29 +159,29 @@ export function MaintenanceServiceDesk() {
       </div>
 
       {!isManager && (
-        <div className="bg-accent-surface/50 border border-outline rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-on-surface-muted">
+        <div className="bg-accent-surface/50 border border-outline rounded-2xl p-3.5 flex items-start gap-2.5 text-xs text-on-surface-muted min-w-0">
           <Lock className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
-          <span>{t.serviceDesk.management.staffPrivacyNotice}</span>
+          <span className="min-w-0 break-words">{t.serviceDesk.management.staffPrivacyNotice}</span>
         </div>
       )}
 
       {/* Filters */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-        <div className="relative lg:col-span-2">
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 min-w-0">
+        <div className="relative lg:col-span-2 min-w-0">
           <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.serviceDesk.management.searchPlaceholder}
-            className="w-full ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
+            className="w-full min-w-0 ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
           />
         </div>
 
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as ServiceDeskStatus | '')}
-          className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+          className="w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
         >
           <option value="">{t.serviceDesk.management.allStatuses}</option>
           {Object.keys(t.serviceDesk.statuses).map((st) => (
@@ -194,7 +194,7 @@ export function MaintenanceServiceDesk() {
         <select
           value={catFilter}
           onChange={(e) => setCatFilter(e.target.value as ServiceDeskCategory | '')}
-          className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+          className="w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
         >
           <option value="">{t.serviceDesk.management.allCategories}</option>
           {CATEGORIES.map((c) => (
@@ -207,7 +207,7 @@ export function MaintenanceServiceDesk() {
         <select
           value={blockFilter}
           onChange={(e) => setBlockFilter(e.target.value as 'A' | 'B' | 'COMMON' | '')}
-          className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+          className="w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
         >
           <option value="">{t.serviceDesk.management.allBlocks}</option>
           <option value="A">{t.serviceDesk.locations.blockA}</option>
@@ -218,7 +218,7 @@ export function MaintenanceServiceDesk() {
         <select
           value={priorityFilter}
           onChange={(e) => setPriorityFilter(e.target.value as ServiceDeskPriority | '')}
-          className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+          className="w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
         >
           <option value="">{t.serviceDesk.management.allPriorities}</option>
           {PRIORITIES.map((p) => (
@@ -232,7 +232,7 @@ export function MaintenanceServiceDesk() {
           <select
             value={assigneeFilter}
             onChange={(e) => setAssigneeFilter(e.target.value)}
-            className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary lg:col-span-2"
+            className="w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary lg:col-span-2"
           >
             <option value="">{t.serviceDesk.management.allAssignees}</option>
             <option value="__unassigned__">{t.serviceDesk.management.unassignedOnly}</option>
@@ -254,13 +254,13 @@ export function MaintenanceServiceDesk() {
           {t.serviceDesk.resident.loading}
         </div>
       ) : viewMode === 'kanban' ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start min-w-0">
           {KANBAN_COLUMNS.map((colStatus) => {
             const items = filtered.filter((r) => r.status === colStatus);
             return (
               <div
                 key={colStatus}
-                className="bg-surface-card border border-outline rounded-2xl p-3.5 space-y-2.5"
+                className="bg-surface-card border border-outline rounded-2xl p-3.5 space-y-2.5 min-w-0"
               >
                 <div className="flex items-center justify-between px-1">
                   <span className="text-xs font-bold text-primary">
@@ -281,7 +281,7 @@ export function MaintenanceServiceDesk() {
                       key={r.id}
                       type="button"
                       onClick={() => openDetails(r.id)}
-                      className="w-full p-3.5 rounded-xl bg-surface hover:bg-accent-surface/50 border border-outline text-start space-y-2 transition-colors cursor-pointer"
+                      className="w-full p-3.5 rounded-xl bg-surface hover:bg-accent-surface/50 border border-outline text-start space-y-2 transition-colors cursor-pointer min-w-0"
                     >
                       <div className="flex items-center justify-between gap-2 text-[11px]">
                         <span className="font-bold text-secondary tabular-nums">
@@ -297,8 +297,8 @@ export function MaintenanceServiceDesk() {
                           )}
                         </span>
                       </div>
-                      <div className="text-xs font-bold text-primary line-clamp-2">{r.title}</div>
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-on-surface-muted">
+                      <div className="text-xs font-bold text-primary line-clamp-2 break-words">{r.title}</div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-muted">
                         <span>{t.serviceDesk.categories[r.category]}</span>
                         <ServiceDeskPriorityLabel priority={r.priority} />
                       </div>
@@ -313,8 +313,8 @@ export function MaintenanceServiceDesk() {
           })}
         </div>
       ) : (
-        <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
+        <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden min-w-0">
+          <div className="overflow-x-auto max-w-full">
             <table className="w-full text-xs">
               <thead>
                 <tr className="bg-surface border-b border-outline text-on-surface-muted text-start">

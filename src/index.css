@@ -27,10 +27,12 @@
 }
 
 @layer base {
-  html {
+  html, body {
     font-family: var(--font-body);
     color: var(--color-on-surface);
     background-color: var(--color-surface);
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   html[lang="fa"] {

@@ -33,10 +33,10 @@ export function ManagementSettings() {
   };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-primary">{t.management.settings.title}</h1>
+    <div className="space-y-6 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-primary break-words">{t.management.settings.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">
             {t.management.settings.subtitle}
           </p>
@@ -44,17 +44,17 @@ export function ManagementSettings() {
         <button
           type="button"
           onClick={resetDemoData}
-          className="self-start px-3.5 py-2 rounded-xl border border-outline bg-surface-card hover:bg-danger-surface hover:text-danger text-xs font-semibold text-on-surface-muted inline-flex items-center gap-1.5 cursor-pointer"
+          className="self-start px-3.5 py-2 rounded-xl border border-outline bg-surface-card hover:bg-danger-surface hover:text-danger text-xs font-semibold text-on-surface-muted inline-flex items-center gap-1.5 cursor-pointer shrink-0"
         >
           <RotateCcw className="w-3.5 h-3.5 rtl:scale-x-[-1]" aria-hidden="true" />
           {t.management.settings.resetDemoBtn}
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <form onSubmit={handleSave} className="lg:col-span-7 bg-surface-card border border-outline rounded-2xl p-5 space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
+        <form onSubmit={handleSave} className="lg:col-span-7 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-4">
           <h2 className="text-sm font-bold text-primary">{t.management.settings.bankCardTitle}</h2>
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.settings.complexNameLabel}
             </label>
@@ -62,10 +62,10 @@ export function ManagementSettings() {
               type="text"
               value={complexName}
               onChange={(e) => setComplexName(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-outline bg-surface text-sm text-primary"
+              className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface text-sm text-primary"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.settings.defaultAidatLabel}
             </label>
@@ -74,10 +74,10 @@ export function ManagementSettings() {
               dir="ltr"
               value={defaultAidat}
               onChange={(e) => setDefaultAidat(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-outline bg-surface text-sm font-bold text-primary tabular-nums text-start"
+              className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface text-sm font-bold text-primary tabular-nums text-start"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.settings.recipientLabel}
             </label>
@@ -85,10 +85,10 @@ export function ManagementSettings() {
               type="text"
               value={bankRecipient}
               onChange={(e) => setBankRecipient(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-outline bg-surface text-sm text-primary"
+              className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface text-sm text-primary"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.settings.bankLabel}
             </label>
@@ -96,10 +96,10 @@ export function ManagementSettings() {
               type="text"
               value={bankName}
               onChange={(e) => setBankName(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-outline bg-surface text-sm text-primary"
+              className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface text-sm text-primary"
             />
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.settings.ibanLabel}
             </label>
@@ -108,7 +108,7 @@ export function ManagementSettings() {
               dir="ltr"
               value={bankIban}
               onChange={(e) => setBankIban(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-outline bg-surface font-mono text-sm text-primary text-start"
+              className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface font-mono text-sm text-primary text-start"
             />
           </div>
           <button
@@ -121,10 +121,10 @@ export function ManagementSettings() {
         </form>
 
         {/* Staff & Roles */}
-        <div className="lg:col-span-5 bg-surface-card border border-outline rounded-2xl p-5 space-y-4 h-fit">
+        <div className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
           <h2 className="text-sm font-bold text-primary flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-accent" aria-hidden="true" />
-            {t.management.settings.staffTitle}
+            <ShieldCheck className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+            <span>{t.management.settings.staffTitle}</span>
           </h2>
           <div className="divide-y divide-outline">
             {t.management.settings.staffMembers.map((s) => (
@@ -139,14 +139,14 @@ export function ManagementSettings() {
       </div>
 
       {/* Immutable Audit Log */}
-      <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-outline">
+      <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden min-w-0">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-outline">
           <h2 className="text-sm font-bold text-primary">{t.management.settings.auditTitle}</h2>
           <p className="text-[11px] text-on-surface-muted">
             {t.management.settings.auditSub}
           </p>
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto max-w-full">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-surface text-on-surface-muted border-b border-outline">

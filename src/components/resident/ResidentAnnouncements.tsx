@@ -29,10 +29,10 @@ export function ResidentAnnouncements() {
   const categories = ['Все', ...ANNOUNCEMENT_CATEGORIES] as const;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-primary">{t.announcements.title}</h1>
+    <div className="space-y-5 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-primary break-words">{t.announcements.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">
             {format(t.announcements.subtitle, {
               apt: apt.id,
@@ -43,14 +43,14 @@ export function ResidentAnnouncements() {
         <button
           type="button"
           onClick={() => setResidentRoute('documents')}
-          className="self-start px-3.5 py-2 rounded-xl border border-outline bg-surface-card hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+          className="self-start px-3.5 py-2 rounded-xl border border-outline bg-surface-card hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
         >
           <FileText className="w-4 h-4 text-secondary" />
           {t.announcements.documentsBtn}
         </button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
         {categories.map((cat) => (
           <button
             key={cat}
@@ -67,7 +67,7 @@ export function ResidentAnnouncements() {
         ))}
       </div>
 
-      <div className="space-y-3">
+      <div className="space-y-3 min-w-0">
         {visibleAnnouncements.map((ann) => {
           const annLoc = localizeAnn(ann);
           return (
@@ -78,17 +78,17 @@ export function ResidentAnnouncements() {
                 setSelectedAnnouncementId(ann.id);
                 setResidentRoute('announcement-details');
               }}
-              className="w-full bg-surface-card border border-outline hover:border-secondary rounded-2xl p-5 text-start transition-colors cursor-pointer"
+              className="w-full bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 sm:p-5 text-start transition-colors cursor-pointer min-w-0"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                   {ann.important ? (
                     <span className="inline-flex items-center gap-1 text-danger font-semibold">
-                      <AlertCircle className="w-3.5 h-3.5" />
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                       {t.announcements.importantBadge}
                     </span>
                   ) : (
-                    <Megaphone className="w-3.5 h-3.5 text-accent" />
+                    <Megaphone className="w-3.5 h-3.5 text-accent shrink-0" />
                   )}
                   <span className="font-semibold text-secondary">{annLoc.category}</span>
                   <span>·</span>
@@ -100,19 +100,19 @@ export function ResidentAnnouncements() {
                     </>
                   )}
                 </div>
-                <span>{formatDate(ann.date)}</span>
+                <span className="shrink-0">{formatDate(ann.date)}</span>
               </div>
 
-              <h2 className="text-base font-bold text-primary mt-2">{annLoc.title}</h2>
-              <p className="text-xs sm:text-sm text-on-surface-muted mt-1.5 leading-relaxed">
+              <h2 className="text-base font-bold text-primary mt-2 break-words">{annLoc.title}</h2>
+              <p className="text-xs sm:text-sm text-on-surface-muted mt-1.5 leading-relaxed break-words">
                 {annLoc.summary}
               </p>
 
-              <div className="mt-3 flex items-center justify-between text-xs">
-                <span className="text-on-surface-muted">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+                <span className="text-on-surface-muted min-w-0 break-words">
                   {t.announcements.responsiblePrefix} {annLoc.responsible}
                 </span>
-                <span className="inline-flex items-center gap-1 font-semibold text-secondary">
+                <span className="inline-flex items-center gap-1 font-semibold text-secondary shrink-0">
                   {t.announcements.readMore}
                   <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
                 </span>

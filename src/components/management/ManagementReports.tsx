@@ -83,10 +83,10 @@ export function ManagementReports() {
   const rowCount = reportType === 'apartments' ? scopedApartments.length : scopedTxs.length;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-primary">{t.management.reports.title}</h1>
+    <div className="space-y-5 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-primary break-words">{t.management.reports.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">
             {t.management.reports.subtitle}
           </p>
@@ -120,12 +120,12 @@ export function ManagementReports() {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-4 flex flex-wrap items-center gap-3">
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 flex flex-wrap items-center gap-3 min-w-0">
         <select
           value={reportType}
           onChange={(e) => setReportType(e.target.value as typeof reportType)}
           aria-label={t.management.reports.title}
-          className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+          className="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
         >
           <option value="apartments">{t.management.reports.typeApartments}</option>
           <option value="transactions">{t.management.reports.typeTransactions}</option>
@@ -134,7 +134,7 @@ export function ManagementReports() {
           value={blockFilter}
           onChange={(e) => setBlockFilter(e.target.value as typeof blockFilter)}
           aria-label={t.common.block}
-          className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+          className="w-full sm:w-auto max-w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
         >
           <option value="all">{t.management.reports.scopeAll}</option>
           <option value="A">{t.management.reports.scopeA}</option>
@@ -165,8 +165,8 @@ export function ManagementReports() {
       </div>
 
       {/* Printable Preview Table */}
-      <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-outline flex items-center justify-between">
+      <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden min-w-0">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-outline flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-bold text-primary">
             {format(t.management.reports.previewTitle, {
               rowsText: plural(rowCount, t.plurals.rows),
@@ -176,7 +176,7 @@ export function ManagementReports() {
             <bdi dir="ltr">{t.common.complexShort}</bdi> · {t.common.location}
           </span>
         </div>
-        <div className="overflow-x-auto max-h-[420px]">
+        <div className="overflow-x-auto max-w-full max-h-[420px]">
           {reportType === 'apartments' ? (
             <table className="w-full text-xs">
               <thead>

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   buildInitialApartments,
   INITIAL_ANNOUNCEMENTS,
@@ -336,22 +336,25 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
     setMetaContent('meta[property="og:description"]', bundle.meta.ogDescription);
   }, [state.language]);
 
-  const showToast = (msg: string) => {
+  const languageRef = useRef<LanguageCode>(state.language);
+  languageRef.current = state.language;
+
+  const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     window.setTimeout(() => {
       setToastMessage((prev) => (prev === msg ? null : prev));
     }, 2800);
-  };
+  }, []);
 
-  const handleSessionExpired = () => {
+  const handleSessionExpired = useCallback(() => {
     clearMemoryAuthTokens();
     setAuthUser(null);
     setServiceDeskRequests([]);
     setSelectedRequestId('');
     setAuthRoute('login');
     setPortalModeState('auth');
-    showToast(getDictionary(state.language).auth.sessionExpired);
-  };
+    showToast(getDictionary(languageRef.current).auth.sessionExpired);
+  }, [showToast]);
 
   const refreshServiceDeskRequests = async () => {
     if (!authUser || !authUser.roles.some((role) => SERVICE_DESK_ROLES.includes(role))) {

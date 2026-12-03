@@ -59,17 +59,17 @@ export function ResidentHome() {
   const hasOverpayment = apt.balance < 0;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Greeting & Apartment Scope */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold text-primary break-words">
             {format(t.home.aptHeader, {
               apt: apt.id,
               name: authUser?.legalOriginalName ?? apt.ownerName,
             })}
           </h1>
-          <p className="text-xs sm:text-sm text-on-surface-muted mt-0.5 tabular-nums">
+          <p className="text-xs sm:text-sm text-on-surface-muted mt-0.5 tabular-nums break-words">
             {format(t.home.aptMeta, {
               block: apt.block,
               floor: formatNumber(apt.floor),
@@ -85,24 +85,24 @@ export function ResidentHome() {
               setSelectedRequestId(activeAptRequests[0].id);
               setResidentRoute('request-details');
             }}
-            className="self-start inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-warning-surface text-warning-text text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+            className="self-start max-w-full inline-flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-lg bg-warning-surface text-warning-text text-xs font-semibold text-start hover:opacity-90 transition-opacity cursor-pointer"
           >
             <span className="tabular-nums">
               {t.home.activeRequestPill}{' '}
               <bdi dir="ltr">{activeAptRequests[0].requestCode}</bdi>
             </span>
             <span>· {t.serviceDesk.statuses[activeAptRequests[0].status]}</span>
-            <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+            <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180 shrink-0" />
           </button>
         )}
       </div>
 
       {/* Main Balance Hero + Quick Stats */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 min-w-0">
         {canViewActiveApartmentFinances && (
-          <section className="lg:col-span-7 bg-primary text-on-primary rounded-2xl p-5 sm:p-6 flex flex-col justify-between shadow-sm">
+          <section className="lg:col-span-7 bg-primary text-on-primary rounded-2xl p-4 sm:p-6 flex flex-col justify-between shadow-sm min-w-0">
             <div>
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-white/75">{t.home.balanceTitle}</span>
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold ${
@@ -168,31 +168,31 @@ export function ResidentHome() {
         )}
 
         {/* Right column: 3-col Quick Stats + Quick Actions */}
-        <div className={`${canViewActiveApartmentFinances ? 'lg:col-span-5' : 'lg:col-span-12'} flex flex-col gap-4`}>
+        <div className={`${canViewActiveApartmentFinances ? 'lg:col-span-5' : 'lg:col-span-12'} flex flex-col gap-4 min-w-0`}>
           {canViewActiveApartmentFinances && (
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="bg-surface-card border border-outline rounded-xl p-3.5">
-                <div className="text-[11px] font-medium text-on-surface-muted">{t.home.charged}</div>
-                <div className="text-sm sm:text-base font-bold text-primary mt-1 tabular-nums">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2.5 min-w-0">
+              <div className="bg-surface-card border border-outline rounded-xl p-3 sm:p-3.5 min-w-0">
+                <div className="text-[11px] font-medium text-on-surface-muted truncate">{t.home.charged}</div>
+                <div className="text-sm sm:text-base font-bold text-primary mt-1 tabular-nums break-words">
                   <bdi dir="ltr">{formatMoney(apt.charged2026)}</bdi>
                 </div>
                 <div className="text-[11px] text-on-surface-muted mt-0.5">
                   {format(t.common.yearLabel, { year: formatNumber(2026, { useGrouping: false }) })}
                 </div>
               </div>
-              <div className="bg-surface-card border border-outline rounded-xl p-3.5">
-                <div className="text-[11px] font-medium text-on-surface-muted">{t.home.paid}</div>
-                <div className="text-sm sm:text-base font-bold text-success mt-1 tabular-nums">
+              <div className="bg-surface-card border border-outline rounded-xl p-3 sm:p-3.5 min-w-0">
+                <div className="text-[11px] font-medium text-on-surface-muted truncate">{t.home.paid}</div>
+                <div className="text-sm sm:text-base font-bold text-success mt-1 tabular-nums break-words">
                   <bdi dir="ltr">{formatMoney(apt.paid2026)}</bdi>
                 </div>
                 <div className="text-[11px] text-on-surface-muted mt-0.5">
                   {format(t.common.yearLabel, { year: formatNumber(2026, { useGrouping: false }) })}
                 </div>
               </div>
-              <div className="bg-surface-card border border-outline rounded-xl p-3.5">
-                <div className="text-[11px] font-medium text-on-surface-muted">{t.home.remaining}</div>
+              <div className="bg-surface-card border border-outline rounded-xl p-3 sm:p-3.5 min-w-0">
+                <div className="text-[11px] font-medium text-on-surface-muted truncate">{t.home.remaining}</div>
                 <div
-                  className={`text-sm sm:text-base font-bold mt-1 tabular-nums ${
+                  className={`text-sm sm:text-base font-bold mt-1 tabular-nums break-words ${
                     hasDebt ? 'text-danger' : 'text-primary'
                   }`}
                 >
@@ -205,36 +205,36 @@ export function ResidentHome() {
             </div>
           )}
 
-          <div className="bg-surface-card border border-outline rounded-2xl p-4 flex-1">
+          <div className="bg-surface-card border border-outline rounded-2xl p-4 flex-1 min-w-0">
             <h2 className="text-xs font-bold uppercase tracking-wider text-on-surface-muted mb-3">
               {t.home.quickActions}
             </h2>
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 min-[340px]:grid-cols-2 gap-2.5">
               {canViewActiveApartmentFinances && (
                 <button
                   type="button"
                   onClick={() => setResidentRoute('payments')}
-                  className="p-3 rounded-xl bg-surface hover:bg-accent-surface border border-outline text-start transition-colors cursor-pointer flex items-center gap-2.5"
+                  className="p-3 rounded-xl bg-surface hover:bg-accent-surface border border-outline text-start transition-colors cursor-pointer flex items-center gap-2 min-w-0"
                 >
                   <CreditCard className="w-4 h-4 text-secondary shrink-0" />
-                  <span className="text-xs font-semibold text-primary">{t.home.myPayments}</span>
+                  <span className="text-xs font-semibold text-primary break-words min-w-0">{t.home.myPayments}</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setResidentRoute('create-request')}
-                className="p-3 rounded-xl bg-surface hover:bg-accent-surface border border-outline text-start transition-colors cursor-pointer flex items-center gap-2.5"
+                className="p-3 rounded-xl bg-surface hover:bg-accent-surface border border-outline text-start transition-colors cursor-pointer flex items-center gap-2 min-w-0"
               >
                 <PlusCircle className="w-4 h-4 text-accent shrink-0" />
-                <span className="text-xs font-semibold text-primary">{t.home.createRequest}</span>
+                <span className="text-xs font-semibold text-primary break-words min-w-0">{t.home.createRequest}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setResidentRoute('documents')}
-                className="p-3 rounded-xl bg-surface hover:bg-accent-surface border border-outline text-start transition-colors cursor-pointer flex items-center gap-2.5"
+                className="p-3 rounded-xl bg-surface hover:bg-accent-surface border border-outline text-start transition-colors cursor-pointer flex items-center gap-2 min-w-0"
               >
                 <FileText className="w-4 h-4 text-secondary shrink-0" />
-                <span className="text-xs font-semibold text-primary">{t.home.documents}</span>
+                <span className="text-xs font-semibold text-primary break-words min-w-0">{t.home.documents}</span>
               </button>
               <button
                 type="button"
@@ -246,10 +246,10 @@ export function ResidentHome() {
                     setResidentRoute('create-request');
                   }
                 }}
-                className="p-3 rounded-xl bg-surface hover:bg-accent-surface border border-outline text-start transition-colors cursor-pointer flex items-center gap-2.5"
+                className="p-3 rounded-xl bg-surface hover:bg-accent-surface border border-outline text-start transition-colors cursor-pointer flex items-center gap-2 min-w-0"
               >
                 <MessageSquare className="w-4 h-4 text-accent shrink-0" />
-                <span className="text-xs font-semibold text-primary">{t.home.contactManager}</span>
+                <span className="text-xs font-semibold text-primary break-words min-w-0">{t.home.contactManager}</span>
               </button>
             </div>
           </div>
@@ -257,15 +257,15 @@ export function ResidentHome() {
       </div>
 
       {/* Latest Transactions & Latest Announcement */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
         {canViewActiveApartmentFinances && (
-          <section className="lg:col-span-7 bg-surface-card border border-outline rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-4">
+          <section className="lg:col-span-7 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="text-base font-bold text-primary">{t.home.latestTransactions}</h2>
               <button
                 type="button"
                 onClick={() => setResidentRoute('payments')}
-                className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer"
+                className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer shrink-0"
               >
                 {t.home.allTransactions}
                 <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -284,11 +284,11 @@ export function ResidentHome() {
                       setSelectedTransactionId(tx.id);
                       setResidentRoute('transaction-details');
                     }}
-                    className="w-full py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-start hover:bg-surface/60 rounded-lg px-2 -mx-2 transition-colors cursor-pointer"
+                    className="w-full py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-start hover:bg-surface/60 rounded-lg px-2 transition-colors cursor-pointer min-w-0"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="text-sm font-semibold text-primary truncate">{txLoc.title}</div>
-                      <div className="text-xs text-on-surface-muted mt-0.5 tabular-nums">
+                      <div className="text-xs text-on-surface-muted mt-0.5 tabular-nums truncate">
                         {formatDate(tx.date)} · {txLoc.method} · {txLoc.statusLabel}
                       </div>
                     </div>
@@ -309,14 +309,14 @@ export function ResidentHome() {
         )}
 
         {/* Latest Announcement */}
-        <section className={`${canViewActiveApartmentFinances ? 'lg:col-span-5' : 'lg:col-span-12'} bg-surface-card border border-outline rounded-2xl p-5 flex flex-col justify-between`}>
-          <div>
-            <div className="flex items-center justify-between mb-4">
+        <section className={`${canViewActiveApartmentFinances ? 'lg:col-span-5' : 'lg:col-span-12'} bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 flex flex-col justify-between min-w-0`}>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="text-base font-bold text-primary">{t.home.announcements}</h2>
               <button
                 type="button"
                 onClick={() => setResidentRoute('announcements')}
-                className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer"
+                className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer shrink-0"
               >
                 {t.home.allNews}
                 <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -324,15 +324,15 @@ export function ResidentHome() {
             </div>
 
             {latestAnn && latestAnnLoc ? (
-              <div className="p-4 rounded-xl bg-surface border border-outline">
-                <div className="flex items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-secondary">
-                    <Megaphone className="w-3.5 h-3.5 text-accent" />
-                    {latestAnnLoc.category} · {latestAnnLoc.audience}
+              <div className="p-4 rounded-xl bg-surface border border-outline min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-secondary min-w-0">
+                    <Megaphone className="w-3.5 h-3.5 text-accent shrink-0" />
+                    <span className="truncate">{latestAnnLoc.category} · {latestAnnLoc.audience}</span>
                   </span>
-                  <span>{formatDate(latestAnn.date)}</span>
+                  <span className="shrink-0">{formatDate(latestAnn.date)}</span>
                 </div>
-                <h3 className="text-sm font-bold text-primary mt-2">{latestAnnLoc.title}</h3>
+                <h3 className="text-sm font-bold text-primary mt-2 break-words">{latestAnnLoc.title}</h3>
                 <p className="text-xs text-on-surface-muted mt-1.5 leading-relaxed line-clamp-3">
                   {latestAnnLoc.summary}
                 </p>

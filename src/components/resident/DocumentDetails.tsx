@@ -12,7 +12,7 @@ export function DocumentDetails() {
   const loc = localizeDoc(doc);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-5">
+    <div className="max-w-2xl mx-auto space-y-5 min-w-0">
       <button
         type="button"
         onClick={() => setResidentRoute('documents')}
@@ -22,13 +22,13 @@ export function DocumentDetails() {
         {t.documents.backToList}
       </button>
 
-      <div className="bg-surface-card border border-outline rounded-2xl p-6 space-y-5">
-        <div className="flex items-start justify-between gap-4 pb-4 border-b border-outline">
-          <div>
-            <div className="text-xs font-semibold text-secondary">
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-6 space-y-5 min-w-0">
+        <div className="flex items-start justify-between gap-3 sm:gap-4 pb-4 border-b border-outline min-w-0">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-semibold text-secondary break-words">
               {loc.category} · {loc.visibility}
             </div>
-            <h1 className="text-xl font-bold text-primary mt-1">{loc.title}</h1>
+            <h1 className="text-xl font-bold text-primary mt-1 break-words">{loc.title}</h1>
             <div className="text-xs text-on-surface-muted mt-1 tabular-nums">
               {format(t.documents.publishedMeta, {
                 date: formatDate(doc.date),
@@ -42,17 +42,17 @@ export function DocumentDetails() {
           </div>
         </div>
 
-        <p className="text-sm text-on-surface leading-relaxed">{loc.summary}</p>
+        <p className="text-sm text-on-surface leading-relaxed break-words">{loc.summary}</p>
 
         {/* Preview Content */}
-        <div className="p-4 sm:p-5 rounded-xl bg-surface border border-outline space-y-4">
+        <div className="p-4 sm:p-5 rounded-xl bg-surface border border-outline space-y-4 min-w-0">
           <div className="text-[11px] font-bold uppercase tracking-wider text-on-surface-muted">
             {t.documents.previewHeading}
           </div>
           {loc.previewParagraphs.map((para, i) => (
-            <div key={i}>
-              <h2 className="text-xs font-bold text-primary">{para.heading}</h2>
-              <p className="text-xs sm:text-sm text-on-surface-muted mt-1 leading-relaxed">{para.text}</p>
+            <div key={i} className="min-w-0">
+              <h2 className="text-xs font-bold text-primary break-words">{para.heading}</h2>
+              <p className="text-xs sm:text-sm text-on-surface-muted mt-1 leading-relaxed break-words">{para.text}</p>
             </div>
           ))}
         </div>

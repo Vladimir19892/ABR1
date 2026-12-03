@@ -7,6 +7,8 @@ import path from 'node:path';
 import { argon2id } from 'argon2-wasm-edge';
 import { resolveApiUrl } from '../src/services/apiClient';
 import { buildSetSessionCookie } from '../worker/security/session';
+import { verifyStagingWranglerConfig } from './bootstrap-dev-accounts';
+import { verifyStagingAccountsAgainstUrl } from './verify-staging-accounts';
 
 const WRANGLER_BIN = path.resolve('node_modules/wrangler/bin/wrangler.js');
 let BASE_URL = 'http://127.0.0.1:8794';
@@ -227,6 +229,62 @@ function runUnitChecks() {
       `Missing TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE marker in ${file}`
     );
   }
+
+  // Staging wrangler config guard & Production rejection checks
+  const tmpWranglerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'abr1-wrangler-check-'));
+  try {
+    const validWranglerPath = path.join(tmpWranglerDir, 'wrangler.valid.jsonc');
+    fs.writeFileSync(
+      validWranglerPath,
+      `{
+        // JSONC comment with https://example.com URL inside comment
+        "env": {
+          "staging": {
+            "name": "abr1-portal-staging",
+            "vars": { "APP_ENV": "staging" },
+            "d1_databases": [{ "binding": "DB", "database_name": "abr1-staging", "database_id": "2478e584-b990-401a-a640-80f4a2a6e47a" }]
+          }
+        }
+      }`
+    );
+    const verified = verifyStagingWranglerConfig(validWranglerPath);
+    assert(
+      verified.dbId === '2478e584-b990-401a-a640-80f4a2a6e47a' && verified.dbName === 'abr1-staging',
+      'Valid staging wrangler config check failed'
+    );
+
+    const wrongIdPath = path.join(tmpWranglerDir, 'wrangler.wrong.jsonc');
+    fs.writeFileSync(
+      wrongIdPath,
+      JSON.stringify({
+        env: {
+          staging: {
+            vars: { APP_ENV: 'staging' },
+            d1_databases: [{ binding: 'DB', database_name: 'abr1-staging', database_id: 'WRONG-ID' }],
+          },
+        },
+      })
+    );
+    let wrongIdRejected = false;
+    try {
+      verifyStagingWranglerConfig(wrongIdPath);
+    } catch {
+      wrongIdRejected = true;
+    }
+    assert(wrongIdRejected, 'Mismatched Staging D1 database_id must be rejected');
+  } finally {
+    fs.rmSync(tmpWranglerDir, { recursive: true, force: true });
+  }
+
+  let prodBlocked = false;
+  try {
+    execFileSync('npx', ['tsx', 'scripts/bootstrap-dev-accounts.ts', '--apply-staging', '--env', 'production'], {
+      stdio: 'pipe',
+    });
+  } catch {
+    prodBlocked = true;
+  }
+  assert(prodBlocked, 'bootstrap-dev-accounts must reject --env production');
   console.log('Unit checks PASSED.');
 }
 
@@ -1002,7 +1060,31 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
       stgEmergency.status === 404 && stgEmergencyJson.error?.code === 'ENDPOINT_DISABLED',
       `Emergency endpoint must return 404 ENDPOINT_DISABLED in staging, got ${stgEmergency.status} ${stgEmergencyJson.error?.code}`
     );
-    console.log('Staging CORS preflight, auth, RBAC, and emergency guard PASSED.');
+    // G. Run full Staging verification helper against Staging worker + verify password preservation
+    execFileSync(
+      'npx',
+      [
+        'tsx',
+        'scripts/bootstrap-dev-accounts.ts',
+        '--master-password',
+        'DifferentNeverUsed99!',
+        '--resident-password',
+        'DifferentNeverUsed88!',
+        '--preserve-existing-passwords',
+        '--apply-local',
+        '--db',
+        'abr1-local',
+        '--persist-to',
+        stgPersist,
+      ],
+      { stdio: 'pipe' }
+    );
+    await verifyStagingAccountsAgainstUrl({
+      baseUrl: stgUrl,
+      masterPassword: stgMgrPass,
+      residentPassword: stgResPass,
+    });
+    console.log('Staging CORS preflight, auth, RBAC, password preservation, and emergency guard PASSED.');
   } finally {
     await killProcessTree(stgProc);
     fs.rmSync(stgPersist, { recursive: true, force: true });

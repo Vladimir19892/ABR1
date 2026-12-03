@@ -261,7 +261,7 @@ export function CreateRequest() {
       (q) => q.status === 'uploading' || q.status === 'queued'
     );
     return (
-      <div className="max-w-lg mx-auto bg-surface-card border border-outline rounded-2xl p-6 sm:p-8 text-center space-y-4">
+      <div className="max-w-lg mx-auto bg-surface-card border border-outline rounded-2xl p-5 sm:p-8 text-center space-y-4 min-w-0">
         <div className="w-14 h-14 rounded-full bg-success-surface text-success flex items-center justify-center mx-auto">
           {anyUploading ? (
             <Loader2 className="w-7 h-7 animate-spin" />
@@ -270,12 +270,12 @@ export function CreateRequest() {
           )}
         </div>
         <h1 className="text-xl font-bold text-primary">{t.serviceDesk.create.successTitle}</h1>
-        <p className="text-sm text-on-surface-muted">
+        <p className="text-sm text-on-surface-muted break-words">
           {format(t.serviceDesk.create.successBody, { code: createdRequest.requestCode })}
         </p>
 
         {queuedFiles.length > 0 && (
-          <div className="text-start space-y-2 pt-2">
+          <div className="text-start space-y-2 pt-2 min-w-0">
             {anyUploading && (
               <div className="text-xs font-semibold text-secondary">
                 {t.serviceDesk.attachments.uploadingQueued}
@@ -284,10 +284,10 @@ export function CreateRequest() {
             {queuedFiles.map((item) => (
               <div
                 key={item.localId}
-                className="p-2.5 rounded-xl border border-outline bg-surface text-xs space-y-1"
+                className="p-2.5 rounded-xl border border-outline bg-surface text-xs space-y-1 min-w-0"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-primary truncate">
+                <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                  <span className="font-semibold text-primary truncate min-w-0 flex-1">
                     <bdi dir="ltr">{item.file.name}</bdi>
                   </span>
                   <span className="text-[11px] shrink-0">
@@ -315,8 +315,8 @@ export function CreateRequest() {
                   </div>
                 )}
                 {item.status === 'failed' && (
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-danger">
-                    <span>{item.errorMessage ?? t.serviceDesk.attachments.errors.generic}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-danger min-w-0">
+                    <span className="min-w-0 break-words">{item.errorMessage ?? t.serviceDesk.attachments.errors.generic}</span>
                     <button
                       type="button"
                       onClick={() =>
@@ -360,7 +360,7 @@ export function CreateRequest() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-5">
+    <div className="max-w-2xl mx-auto space-y-5 min-w-0">
       <button
         type="button"
         onClick={() => setResidentRoute('requests')}
@@ -370,13 +370,13 @@ export function CreateRequest() {
         {t.serviceDesk.create.backToRequests}
       </button>
 
-      <div className="bg-surface-card border border-outline rounded-2xl p-5 sm:p-6">
-        <h1 className="text-xl font-bold text-primary">{t.serviceDesk.create.title}</h1>
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-6 min-w-0">
+        <h1 className="text-xl font-bold text-primary break-words">{t.serviceDesk.create.title}</h1>
         <p className="text-xs text-on-surface-muted mt-0.5">{t.serviceDesk.create.subtitle}</p>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4 min-w-0">
           {/* Scope */}
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-primary mb-1.5">
               {t.serviceDesk.create.scopeLabel}
             </label>
@@ -385,7 +385,7 @@ export function CreateRequest() {
                 type="button"
                 disabled={linkedApartments.length === 0}
                 onClick={() => setScopeType('apartment')}
-                className={`p-3 rounded-xl border text-xs font-semibold text-start transition-colors ${
+                className={`p-3 rounded-xl border text-xs font-semibold text-start transition-colors min-w-0 ${
                   linkedApartments.length === 0
                     ? 'border-outline bg-surface text-on-surface-muted opacity-55 cursor-not-allowed'
                     : scopeType === 'apartment'
@@ -398,7 +398,7 @@ export function CreateRequest() {
               <button
                 type="button"
                 onClick={() => setScopeType('common_area')}
-                className={`p-3 rounded-xl border text-xs font-semibold text-start transition-colors cursor-pointer ${
+                className={`p-3 rounded-xl border text-xs font-semibold text-start transition-colors cursor-pointer min-w-0 ${
                   scopeType === 'common_area'
                     ? 'border-accent bg-accent-surface text-primary'
                     : 'border-outline bg-surface text-on-surface-muted hover:text-primary'
@@ -416,14 +416,14 @@ export function CreateRequest() {
 
           {/* Scope-dependent apartment or common area */}
           {scopeType === 'apartment' ? (
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-primary mb-1">
                 {t.serviceDesk.create.apartmentLabel}
               </label>
               <select
                 value={apartmentId}
                 onChange={(e) => setApartmentId(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
               >
                 {linkedApartments.map((apt) => (
                   <option key={apt.apartmentId} value={apt.apartmentId}>
@@ -433,29 +433,29 @@ export function CreateRequest() {
               </select>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-primary mb-1">
                   {t.serviceDesk.create.blockLabel}
                 </label>
                 <select
                   value={block}
                   onChange={(e) => setBlock(e.target.value as 'A' | 'B' | 'COMMON')}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                  className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
                 >
                   <option value="COMMON">{t.serviceDesk.locations.common}</option>
                   <option value="A">{t.serviceDesk.locations.blockA}</option>
                   <option value="B">{t.serviceDesk.locations.blockB}</option>
                 </select>
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-xs font-semibold text-primary mb-1">
                   {t.serviceDesk.create.locationAreaLabel}
                 </label>
                 <select
                   value={locationArea}
                   onChange={(e) => setLocationArea(e.target.value as ServiceDeskLocationArea)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                  className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
                 >
                   {COMMON_LOCATIONS.map((loc) => (
                     <option key={loc} value={loc}>
@@ -467,15 +467,15 @@ export function CreateRequest() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 min-w-0">
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-primary mb-1">
                 {t.serviceDesk.create.categoryLabel}
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as ServiceDeskCategory)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
               >
                 {CATEGORIES.map((cat) => (
                   <option key={cat} value={cat}>
@@ -485,7 +485,7 @@ export function CreateRequest() {
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-primary mb-1">
                 {t.serviceDesk.create.locationDetailLabel}
               </label>
@@ -494,7 +494,7 @@ export function CreateRequest() {
                 value={locationDetail}
                 onChange={(e) => setLocationDetail(e.target.value)}
                 placeholder={t.serviceDesk.create.locationDetailPlaceholder}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent"
+                className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent"
               />
             </div>
           </div>
@@ -549,21 +549,21 @@ export function CreateRequest() {
             </div>
           </div>
 
-          <div className="rounded-xl border border-outline bg-surface p-3.5 space-y-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-start gap-2.5">
+          <div className="rounded-xl border border-outline bg-surface p-3.5 space-y-3 text-xs min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+              <div className="flex items-start gap-2.5 min-w-0 flex-1">
                 <Paperclip className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
-                <div>
+                <div className="min-w-0">
                   <div className="font-semibold text-primary">
                     {t.serviceDesk.attachments.createAttachTitle}
                   </div>
-                  <p className="text-[11px] text-on-surface-muted mt-0.5">
+                  <p className="text-[11px] text-on-surface-muted mt-0.5 break-words">
                     {t.serviceDesk.attachments.createAttachSub} · {t.serviceDesk.attachments.limitsHint}
                   </p>
                 </div>
               </div>
 
-              <div>
+              <div className="shrink-0">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -587,12 +587,12 @@ export function CreateRequest() {
             {attachmentError && (
               <div className="p-2.5 rounded-lg bg-danger-surface text-danger text-xs flex items-center gap-2">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>{attachmentError}</span>
+                <span className="min-w-0 break-words">{attachmentError}</span>
               </div>
             )}
 
             {queuedFiles.length > 0 && (
-              <div className="space-y-1.5">
+              <div className="space-y-1.5 min-w-0">
                 <div className="text-[11px] font-semibold text-on-surface-muted">
                   {format(t.serviceDesk.attachments.queuedCount, {
                     count: formatNumber(queuedFiles.length),
@@ -601,15 +601,15 @@ export function CreateRequest() {
                 {queuedFiles.map((item) => (
                   <div
                     key={item.localId}
-                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-outline bg-surface-card"
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-outline bg-surface-card min-w-0"
                   >
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       {item.file.type === 'application/pdf' ? (
                         <FileText className="w-3.5 h-3.5 text-secondary shrink-0" />
                       ) : (
                         <ImageIcon className="w-3.5 h-3.5 text-secondary shrink-0" />
                       )}
-                      <span className="font-medium text-primary truncate">
+                      <span className="font-medium text-primary truncate min-w-0">
                         <bdi dir="ltr">{item.file.name}</bdi>
                       </span>
                       <span className="text-[11px] text-on-surface-muted shrink-0">
@@ -676,7 +676,7 @@ export function CreateRequest() {
               </div>
               <div className="text-on-surface-muted line-clamp-3">{description}</div>
             </div>
-            <div className="flex items-center justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={submitting}

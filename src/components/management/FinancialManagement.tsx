@@ -120,10 +120,10 @@ export function FinancialManagement() {
   const yearFormatted = formatNumber(2026, { useGrouping: false });
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-primary">{t.management.finances.title}</h1>
+    <div className="space-y-5 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-primary break-words">{t.management.finances.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">{t.management.finances.subtitle}</p>
         </div>
         <button
@@ -168,9 +168,9 @@ export function FinancialManagement() {
       </div>
 
       {activeTab === 'finances' && (
-        <div className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-            <div className="bg-surface-card border border-outline rounded-2xl p-4">
+        <div className="space-y-5 min-w-0">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 min-w-0">
+            <div className="bg-surface-card border border-outline rounded-2xl p-4 min-w-0">
               <div className="text-xs text-on-surface-muted">
                 {format(t.management.finances.collectedYear, { year: yearFormatted })}
               </div>
@@ -178,13 +178,13 @@ export function FinancialManagement() {
                 <bdi dir="ltr">{formatMoney(totalCollected2026)}</bdi>
               </div>
             </div>
-            <div className="bg-surface-card border border-outline rounded-2xl p-4">
+            <div className="bg-surface-card border border-outline rounded-2xl p-4 min-w-0">
               <div className="text-xs text-on-surface-muted">{t.management.finances.recordedExpenses}</div>
               <div className="text-xl font-bold text-primary mt-1 tabular-nums">
                 <bdi dir="ltr">{formatMoney(totalExpenses)}</bdi>
               </div>
             </div>
-            <div className="bg-surface-card border border-outline rounded-2xl p-4">
+            <div className="bg-surface-card border border-outline rounded-2xl p-4 min-w-0">
               <div className="text-xs text-on-surface-muted">{t.management.finances.accountsReceivable}</div>
               <div className="text-xl font-bold text-danger mt-1 tabular-nums">
                 <bdi dir="ltr">{formatMoney(totalDebt)}</bdi>
@@ -192,24 +192,24 @@ export function FinancialManagement() {
             </div>
           </div>
 
-          <div className="bg-surface-card border border-outline rounded-2xl p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-surface-card border border-outline rounded-2xl p-4 space-y-4 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
               <h2 className="text-base font-bold text-primary">{t.management.finances.ledgerTitle}</h2>
-              <div className="flex flex-wrap gap-2">
-                <div className="relative">
+              <div className="flex flex-wrap gap-2 w-full sm:w-auto min-w-0">
+                <div className="relative w-full sm:w-auto min-w-0">
                   <Search className="w-3.5 h-3.5 text-on-surface-muted absolute start-3 top-2.5" />
                   <input
                     type="text"
                     value={ledgerSearch}
                     onChange={(e) => setLedgerSearch(e.target.value)}
                     placeholder={t.management.finances.searchPlaceholder}
-                    className="ps-8 pe-3 py-1.5 rounded-lg border border-outline bg-surface text-xs text-primary"
+                    className="w-full sm:w-auto min-w-0 ps-8 pe-3 py-1.5 rounded-lg border border-outline bg-surface text-xs text-primary"
                   />
                 </div>
                 <select
                   value={ledgerKind}
                   onChange={(e) => setLedgerKind(e.target.value as typeof ledgerKind)}
-                  className="px-3 py-1.5 rounded-lg border border-outline bg-surface text-xs font-semibold text-primary"
+                  className="w-full sm:w-auto max-w-full min-w-0 px-3 py-1.5 rounded-lg border border-outline bg-surface text-xs font-semibold text-primary"
                 >
                   <option value="all">{t.management.finances.allTypes}</option>
                   <option value="payment">{t.management.finances.typePayment}</option>
@@ -220,7 +220,7 @@ export function FinancialManagement() {
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto max-w-full">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="text-on-surface-muted border-b border-outline">
@@ -319,22 +319,22 @@ export function FinancialManagement() {
       )}
 
       {activeTab === 'finances-charges' && (
-        <form onSubmit={handleBulkCharge} className="max-w-xl bg-surface-card border border-outline rounded-2xl p-6 space-y-4">
+        <form onSubmit={handleBulkCharge} className="max-w-xl bg-surface-card border border-outline rounded-2xl p-4 sm:p-6 space-y-4 min-w-0">
           <div className="flex items-center gap-2 text-primary font-bold text-base">
-            <Zap className="w-4 h-4 text-accent" />
-            {t.management.finances.bulkTitle}
+            <Zap className="w-4 h-4 text-accent shrink-0" />
+            <span>{t.management.finances.bulkTitle}</span>
           </div>
           <p className="text-xs text-on-surface-muted">{t.management.finances.bulkDesc}</p>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-on-surface mb-1">
                 {t.management.finances.billingPeriodLabel}
               </label>
               <select
                 value={chargePeriodKey}
                 onChange={(e) => setChargePeriodKey(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
               >
                 {billingPeriodKeys.map((key) => (
                   <option key={key} value={key}>
@@ -343,7 +343,7 @@ export function FinancialManagement() {
                 ))}
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-on-surface mb-1">
                 {t.management.finances.amountPerAptLabel}
               </label>
@@ -352,19 +352,19 @@ export function FinancialManagement() {
                 dir="ltr"
                 value={chargeAmount}
                 onChange={(e) => setChargeAmount(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-bold text-primary tabular-nums text-start"
+                className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-bold text-primary tabular-nums text-start"
               />
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.finances.scopeLabel}
             </label>
             <select
               value={chargeScope}
               onChange={(e) => setChargeScope(e.target.value as typeof chargeScope)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
             >
               <option value="all">
                 {format(t.management.finances.scopeAll, {
@@ -419,7 +419,7 @@ export function FinancialManagement() {
       )}
 
       {activeTab === 'finances-debts' && (
-        <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden">
+        <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden min-w-0">
           {debtorApts.length === 0 ? (
             <div className="p-8 text-center text-sm text-success font-semibold">
               {t.management.finances.noDebts}
@@ -427,15 +427,15 @@ export function FinancialManagement() {
           ) : (
             <div className="divide-y divide-outline">
               {debtorApts.map((apt) => (
-                <div key={apt.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
+                <div key={apt.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+                  <div className="min-w-0">
                     <button
                       type="button"
                       onClick={() => {
                         setSelectedAdminApartmentId(apt.id);
                         setManagementRoute('apartment-details');
                       }}
-                      className="text-sm font-bold text-primary hover:underline tabular-nums cursor-pointer"
+                      className="text-sm font-bold text-primary hover:underline tabular-nums cursor-pointer text-start break-words max-w-full"
                     >
                       {t.common.aptShort} <bdi dir="ltr">{apt.id}</bdi> · {apt.ownerName}
                     </button>
@@ -446,7 +446,7 @@ export function FinancialManagement() {
                       })}
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <span className="text-base font-bold text-danger tabular-nums">
                       <bdi dir="ltr">{formatMoney(apt.balance)}</bdi>
                     </span>
@@ -506,15 +506,15 @@ export function FinancialManagement() {
         onClose={() => setPayOpen(false)}
         title={t.management.finances.payModalTitle}
       >
-        <form onSubmit={handleRecordPayment} className="space-y-4">
-          <div>
+        <form onSubmit={handleRecordPayment} className="space-y-4 min-w-0">
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.finances.colApartment}
             </label>
             <select
               value={payApt}
               onChange={(e) => setPayApt(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
             >
               {apartments.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -527,8 +527,8 @@ export function FinancialManagement() {
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-on-surface mb-1">
                 {t.management.aptDetails.amountTryLabel}
               </label>
@@ -537,17 +537,17 @@ export function FinancialManagement() {
                 dir="ltr"
                 value={payAmount}
                 onChange={(e) => setPayAmount(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-bold text-primary tabular-nums text-start"
+                className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-bold text-primary tabular-nums text-start"
               />
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-on-surface mb-1">
                 {t.management.finances.colMethod}
               </label>
               <select
                 value={payMethod}
                 onChange={(e) => setPayMethod(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
               >
                 {PAYMENT_METHODS.map((m) => (
                   <option key={m} value={m}>
@@ -557,14 +557,14 @@ export function FinancialManagement() {
               </select>
             </div>
           </div>
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.finances.payPurposeLabel}
             </label>
             <select
               value={payPeriodKey}
               onChange={(e) => setPayPeriodKey(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
             >
               {billingPeriodKeys.map((key) => (
                 <option key={key} value={key}>

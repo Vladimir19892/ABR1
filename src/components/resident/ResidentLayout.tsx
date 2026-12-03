@@ -69,10 +69,10 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
   ];
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface flex flex-col">
+    <div className="min-h-screen bg-surface text-on-surface flex flex-col min-w-0 overflow-x-clip">
       {/* Top Header */}
       <header className="sticky top-0 z-30 bg-surface-card/95 backdrop-blur-sm border-b border-outline">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -184,13 +184,13 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 pt-5 pb-24 lg:pb-10">
+      <main className="flex-1 max-w-5xl w-full min-w-0 mx-auto px-3 sm:px-6 pt-5 pb-24 lg:pb-10">
         {children}
       </main>
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-card border-t border-outline px-2 py-1.5 flex items-center justify-around"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-card border-t border-outline px-1.5 sm:px-2 py-1.5 flex items-center justify-around gap-0.5"
         aria-label={t.nav.mobileMenuAria}
       >
         {navItems.map((item) => (
@@ -198,7 +198,7 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
             key={item.id}
             type="button"
             onClick={() => setResidentRoute(item.id)}
-            className={`relative flex flex-col items-center justify-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+            className={`relative flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer ${
               item.active ? 'text-primary' : 'text-on-surface-muted'
             }`}
           >
@@ -210,7 +210,7 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
                 </span>
               ) : null}
             </div>
-            <span className="truncate max-w-[68px]">{item.label}</span>
+            <span className="truncate max-w-full">{item.label}</span>
           </button>
         ))}
       </nav>

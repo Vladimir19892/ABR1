@@ -169,8 +169,8 @@ export function SearchExplore() {
   const yearFormatted = formatNumber(2026, { useGrouping: false });
 
   return (
-    <div className="space-y-5">
-      <div>
+    <div className="space-y-5 min-w-0">
+      <div className="min-w-0">
         <h1 className="text-xl font-bold text-primary">
           {format(t.search.title, { apt: activeApartmentId })}
         </h1>
@@ -178,16 +178,16 @@ export function SearchExplore() {
       </div>
 
       {/* Search Bar */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-4 space-y-3">
-        <div className="flex gap-2">
-          <div className="relative flex-1">
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 space-y-3 min-w-0">
+        <div className="flex flex-col min-[380px]:flex-row gap-2 min-w-0">
+          <div className="relative flex-1 min-w-0">
             <Search className="w-4 h-4 text-on-surface-muted absolute start-3.5 top-3" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t.search.placeholder}
-              className="w-full ps-10 pe-9 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
+              className="w-full min-w-0 ps-10 pe-9 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
             />
             {query && (
               <button
@@ -203,7 +203,7 @@ export function SearchExplore() {
           <button
             type="button"
             onClick={() => setFiltersOpen((v) => !v)}
-            className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 ${
               filtersOpen
                 ? 'border-accent bg-accent-surface text-primary'
                 : 'border-outline bg-surface text-on-surface-muted hover:text-primary'
@@ -308,15 +308,15 @@ export function SearchExplore() {
                         setSelectedTransactionId(tx.id);
                         setResidentRoute('transaction-details');
                       }}
-                      className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer"
+                      className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer min-w-0"
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold text-secondary">
                           {t.search.typePayment} · {formatDate(tx.date)}
                         </div>
-                        <div className="text-sm font-bold text-primary mt-0.5">{txLoc.title}</div>
+                        <div className="text-sm font-bold text-primary mt-0.5 break-words">{txLoc.title}</div>
                       </div>
-                      <span className="text-sm font-bold text-primary tabular-nums">
+                      <span className="text-sm font-bold text-primary tabular-nums shrink-0">
                         <bdi dir="ltr">{formatMoney(tx.amount)}</bdi>
                       </span>
                     </button>
@@ -332,16 +332,16 @@ export function SearchExplore() {
                       setSelectedRequestId(r.id);
                       setResidentRoute('request-details');
                     }}
-                    className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer"
+                    className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer min-w-0"
                   >
-                    <div>
+                    <div className="min-w-0 flex-1">
                       <div className="text-xs font-semibold text-secondary tabular-nums">
                         {t.search.typeRequest} <bdi dir="ltr">{r.requestCode}</bdi> ·{' '}
                         {t.serviceDesk.statuses[r.status]}
                       </div>
-                      <div className="text-sm font-bold text-primary mt-0.5">{r.title}</div>
+                      <div className="text-sm font-bold text-primary mt-0.5 break-words">{r.title}</div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-on-surface-muted rtl:rotate-180" />
+                    <ArrowRight className="w-4 h-4 text-on-surface-muted rtl:rotate-180 shrink-0" />
                   </button>
                 ))}
 
@@ -356,15 +356,15 @@ export function SearchExplore() {
                         setSelectedAnnouncementId(a.id);
                         setResidentRoute('announcement-details');
                       }}
-                      className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer"
+                      className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer min-w-0"
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold text-secondary">
                           {t.search.typeAnnouncement} · {formatDate(a.date)}
                         </div>
-                        <div className="text-sm font-bold text-primary mt-0.5">{aLoc.title}</div>
+                        <div className="text-sm font-bold text-primary mt-0.5 break-words">{aLoc.title}</div>
                       </div>
-                      <ArrowRight className="w-4 h-4 text-on-surface-muted rtl:rotate-180" />
+                      <ArrowRight className="w-4 h-4 text-on-surface-muted rtl:rotate-180 shrink-0" />
                     </button>
                   );
                 })}
@@ -380,15 +380,15 @@ export function SearchExplore() {
                         setSelectedDocumentId(d.id);
                         setResidentRoute('document-details');
                       }}
-                      className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer"
+                      className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer min-w-0"
                     >
-                      <div>
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold text-secondary">
                           {t.search.typeDocument} · <bdi dir="ltr">{d.format} ({d.size})</bdi>
                         </div>
-                        <div className="text-sm font-bold text-primary mt-0.5">{dLoc.title}</div>
+                        <div className="text-sm font-bold text-primary mt-0.5 break-words">{dLoc.title}</div>
                       </div>
-                      <ArrowRight className="w-4 h-4 text-on-surface-muted rtl:rotate-180" />
+                      <ArrowRight className="w-4 h-4 text-on-surface-muted rtl:rotate-180 shrink-0" />
                     </button>
                   );
                 })}

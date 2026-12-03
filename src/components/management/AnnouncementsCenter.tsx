@@ -31,19 +31,19 @@ export function AnnouncementsCenter() {
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-primary">{t.management.announcementsCenter.title}</h1>
+    <div className="space-y-6 min-w-0">
+      <div className="min-w-0">
+        <h1 className="text-xl font-bold text-primary break-words">{t.management.announcementsCenter.title}</h1>
         <p className="text-xs text-on-surface-muted mt-0.5">
           {t.management.announcementsCenter.subtitle}
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
         {/* Editor */}
-        <div className="lg:col-span-7 bg-surface-card border border-outline rounded-2xl p-5 space-y-4">
+        <div className="lg:col-span-7 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-4">
           <h2 className="text-sm font-bold text-primary">{t.management.announcementsCenter.newTitle}</h2>
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.announcementsCenter.headingLabel}
             </label>
@@ -52,18 +52,18 @@ export function AnnouncementsCenter() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={t.management.announcementsCenter.headingPlaceholder}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
             />
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-on-surface mb-1">
                 {t.management.announcementsCenter.categoryLabel}
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                className="w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
               >
                 <option value="Лифт">{tDomain('announcementCategory', 'Лифт')}</option>
                 <option value="Бассейн">{tDomain('announcementCategory', 'Бассейн')}</option>
@@ -72,14 +72,14 @@ export function AnnouncementsCenter() {
                 <option value="Вода">{tDomain('announcementCategory', 'Вода')}</option>
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-on-surface mb-1">
                 {t.management.announcementsCenter.audienceLabel}
               </label>
               <select
                 value={audience}
                 onChange={(e) => setAudience(e.target.value as typeof audience)}
-                className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                className="w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
               >
                 <option value="Все жильцы">{tDomain('announcementAudience', 'Все жильцы')}</option>
                 <option value="Блок A">{tDomain('announcementAudience', 'Блок A')}</option>
@@ -88,7 +88,7 @@ export function AnnouncementsCenter() {
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.announcementsCenter.bodyLabel}
             </label>
@@ -97,7 +97,7 @@ export function AnnouncementsCenter() {
               value={body}
               onChange={(e) => setBody(e.target.value)}
               placeholder={t.management.announcementsCenter.bodyPlaceholder}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              className="w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
             />
           </div>
 
@@ -106,9 +106,9 @@ export function AnnouncementsCenter() {
               type="checkbox"
               checked={important}
               onChange={(e) => setImportant(e.target.checked)}
-              className="rounded border-outline text-accent"
+              className="rounded border-outline text-accent shrink-0"
             />
-            {t.management.announcementsCenter.importantLabel}
+            <span>{t.management.announcementsCenter.importantLabel}</span>
           </label>
 
           <div className="flex flex-wrap gap-2.5 pt-2">
@@ -138,22 +138,22 @@ export function AnnouncementsCenter() {
         </div>
 
         {/* Live Mobile Preview */}
-        <div className="lg:col-span-5 bg-surface-card border border-outline rounded-2xl p-5 space-y-3">
+        <div className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-3">
           <div className="text-xs font-bold uppercase tracking-wider text-on-surface-muted">
             {t.management.announcementsCenter.previewTitle}
           </div>
-          <div className="p-4 rounded-2xl bg-surface border border-outline space-y-2">
-            <div className="flex items-center justify-between text-xs text-on-surface-muted">
-              <span className="inline-flex items-center gap-1 font-semibold text-secondary">
-                <Megaphone className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-                {tDomain('announcementCategory', category)} · {tDomain('announcementAudience', audience)}
+          <div className="p-4 rounded-2xl bg-surface border border-outline space-y-2 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-muted">
+              <span className="inline-flex items-center gap-1 font-semibold text-secondary min-w-0 break-words">
+                <Megaphone className="w-3.5 h-3.5 text-accent shrink-0" aria-hidden="true" />
+                <span>{tDomain('announcementCategory', category)} · {tDomain('announcementAudience', audience)}</span>
               </span>
-              <span>{t.management.announcementsCenter.todayLabel}</span>
+              <span className="shrink-0">{t.management.announcementsCenter.todayLabel}</span>
             </div>
-            <div className="text-sm font-bold text-primary">
+            <div className="text-sm font-bold text-primary break-words">
               {title.trim() || t.management.announcementsCenter.previewHeadingFallback}
             </div>
-            <p className="text-xs text-on-surface-muted leading-relaxed">
+            <p className="text-xs text-on-surface-muted leading-relaxed break-words">
               {body.trim() || t.management.announcementsCenter.previewBodyFallback}
             </p>
           </div>
@@ -161,19 +161,19 @@ export function AnnouncementsCenter() {
       </div>
 
       {/* Published List */}
-      <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline">
+      <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline min-w-0">
         {announcements.map((a) => {
           const loc = localizeAnn(a);
           return (
-            <div key={a.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <div className="text-sm font-bold text-primary">{loc.title}</div>
+            <div key={a.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-primary break-words">{loc.title}</div>
                 <div className="text-xs text-on-surface-muted mt-0.5 tabular-nums">
                   {loc.category} · {loc.audience} · {formatDate(a.date)}
                 </div>
               </div>
               <span
-                className={`text-xs font-semibold ${
+                className={`text-xs font-semibold shrink-0 ${
                   a.status === 'Опубликовано' ? 'text-success' : 'text-warning-text'
                 }`}
               >

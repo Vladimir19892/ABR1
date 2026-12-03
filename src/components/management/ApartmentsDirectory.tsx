@@ -32,10 +32,10 @@ export function ApartmentsDirectory() {
   }, [apartments, blockFilter, balanceFilter, search]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-primary">
+    <div className="space-y-5 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-primary break-words">
             {format(t.management.apartments.title, { count: formatNumber(apartments.length) })}
           </h1>
           <p className="text-xs text-on-surface-muted mt-0.5">{t.management.apartments.subtitle}</p>
@@ -43,19 +43,19 @@ export function ApartmentsDirectory() {
       </div>
 
       {/* Filters */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 flex flex-wrap items-center gap-3 min-w-0">
+        <div className="relative w-full sm:flex-1 min-w-0 sm:min-w-[200px]">
           <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.management.apartments.searchPlaceholder}
-            className="w-full ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
+            className="w-full min-w-0 ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
           />
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
           {(['all', 'A', 'B'] as const).map((blk) => (
             <button
               key={blk}
@@ -80,7 +80,7 @@ export function ApartmentsDirectory() {
           value={balanceFilter}
           onChange={(e) => setBalanceFilter(e.target.value as typeof balanceFilter)}
           aria-label={t.management.apartments.balanceFilterAria}
-          className="px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+          className="w-full sm:w-auto min-w-0 max-w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
         >
           <option value="all">{t.management.apartments.filterAllBalance}</option>
           <option value="debt">{t.management.apartments.filterDebt}</option>
@@ -92,8 +92,8 @@ export function ApartmentsDirectory() {
       </div>
 
       {/* Table */}
-      <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden min-w-0">
+        <div className="overflow-x-auto max-w-full">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-surface text-on-surface-muted border-b border-outline">

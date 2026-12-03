@@ -57,16 +57,16 @@ export function ResidentsManagement() {
       : tDomain('personRole', p.role);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-primary">{t.management.residents.title}</h1>
+    <div className="space-y-5 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-primary break-words">{t.management.residents.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">{t.management.residents.subtitle}</p>
         </div>
         <button
           type="button"
           onClick={() => setAddOpen(true)}
-          className="self-start px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          className="self-start px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
         >
           <Plus className="w-4 h-4" />
           {t.management.residents.addBtn}
@@ -74,18 +74,18 @@ export function ResidentsManagement() {
       </div>
 
       {/* Filters */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-4 flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 flex flex-wrap items-center gap-3 min-w-0">
+        <div className="relative w-full sm:flex-1 min-w-0 sm:min-w-[200px]">
           <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t.management.residents.searchPlaceholder}
-            className="w-full ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary"
+            className="w-full min-w-0 ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary"
           />
         </div>
-        <div className="flex gap-1.5">
+        <div className="flex flex-wrap gap-1.5 w-full sm:w-auto">
           {(
             [
               { id: 'all', label: t.management.residents.tabAll },
@@ -109,27 +109,27 @@ export function ResidentsManagement() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
         {/* Directory List */}
-        <div className="lg:col-span-7 bg-surface-card border border-outline rounded-2xl divide-y divide-outline">
+        <div className="lg:col-span-7 min-w-0 bg-surface-card border border-outline rounded-2xl divide-y divide-outline overflow-hidden">
           {filtered.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => setSelectedId(p.id)}
-              className={`w-full p-4 flex items-center justify-between gap-3 text-start transition-colors cursor-pointer ${
+              className={`w-full p-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-start transition-colors cursor-pointer min-w-0 ${
                 activePerson?.id === p.id ? 'bg-accent-surface/50' : 'hover:bg-surface/60'
               }`}
             >
-              <div>
-                <div className="text-sm font-bold text-primary">{p.fullName}</div>
-                <div className="text-xs text-on-surface-muted mt-0.5 tabular-nums">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-primary break-words">{p.fullName}</div>
+                <div className="text-xs text-on-surface-muted mt-0.5 tabular-nums break-words">
                   {getRoleText(p)} · {t.common.aptShort}{' '}
                   <bdi dir="ltr">{p.apartments.join(', ')}</bdi> · <bdi dir="ltr">{p.phone}</bdi>
                 </div>
               </div>
               <span
-                className={`text-xs font-semibold ${
+                className={`text-xs font-semibold shrink-0 ${
                   p.portalActive ? 'text-success' : p.status === 'Приостановлен' ? 'text-danger' : 'text-warning-text'
                 }`}
               >
@@ -141,16 +141,16 @@ export function ResidentsManagement() {
 
         {/* Detail Inspector */}
         {activePerson && (
-          <div className="lg:col-span-5 bg-surface-card border border-outline rounded-2xl p-5 space-y-4 h-fit">
-            <div>
+          <div className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
+            <div className="min-w-0">
               <div className="text-xs text-on-surface-muted">{getRoleText(activePerson)}</div>
-              <h2 className="text-lg font-bold text-primary mt-0.5">{activePerson.fullName}</h2>
+              <h2 className="text-lg font-bold text-primary mt-0.5 break-words">{activePerson.fullName}</h2>
             </div>
 
-            <dl className="space-y-2.5 text-xs pt-3 border-t border-outline">
-              <div className="flex justify-between gap-2">
+            <dl className="space-y-2.5 text-xs pt-3 border-t border-outline min-w-0">
+              <div className="flex flex-wrap justify-between gap-2 min-w-0">
                 <dt className="text-on-surface-muted">{t.management.residents.apartmentsLabel}</dt>
-                <dd className="font-bold text-primary tabular-nums">
+                <dd className="font-bold text-primary tabular-nums min-w-0 break-words text-end">
                   <bdi dir="ltr">
                     {activePerson.apartments.map((aptId, i) => (
                       <button
@@ -169,19 +169,19 @@ export function ResidentsManagement() {
                   </bdi>
                 </dd>
               </div>
-              <div className="flex justify-between gap-2">
+              <div className="flex flex-wrap justify-between gap-2 min-w-0">
                 <dt className="text-on-surface-muted">{t.management.residents.emailLabel}</dt>
-                <dd className="font-semibold text-primary">
+                <dd className="font-semibold text-primary min-w-0 break-all text-end">
                   <bdi dir="ltr">{activePerson.email}</bdi>
                 </dd>
               </div>
-              <div className="flex justify-between gap-2">
+              <div className="flex flex-wrap justify-between gap-2 min-w-0">
                 <dt className="text-on-surface-muted">{t.management.residents.phoneLabel}</dt>
-                <dd className="font-semibold text-primary tabular-nums">
+                <dd className="font-semibold text-primary tabular-nums min-w-0 break-all text-end">
                   <bdi dir="ltr">{activePerson.phone}</bdi>
                 </dd>
               </div>
-              <div className="flex justify-between gap-2">
+              <div className="flex flex-wrap justify-between gap-2 min-w-0">
                 <dt className="text-on-surface-muted">{t.management.residents.portalAccessLabel}</dt>
                 <dd className="font-semibold text-primary">
                   {tDomain('personStatus', activePerson.status)}
@@ -235,28 +235,28 @@ export function ResidentsManagement() {
               className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-on-surface mb-1">
                 {t.management.residents.roleLabel}
               </label>
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value as 'owner' | 'tenant')}
-                className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                className="w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
               >
                 <option value="owner">{t.common.owner}</option>
                 <option value="tenant">{t.common.tenant}</option>
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-on-surface mb-1">
                 {t.management.residents.apartmentLabel}
               </label>
               <select
                 value={apartmentId}
                 onChange={(e) => setApartmentId(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                className="w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
               >
                 {apartments.map((a) => (
                   <option key={a.id} value={a.id}>

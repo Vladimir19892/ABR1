@@ -3,7 +3,18 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { argon2id } from 'argon2-wasm-edge';
+
+const STAGING_TARGET = {
+  env: 'staging',
+  dbName: 'abr1-staging',
+  dbId: '2478e584-b990-401a-a640-80f4a2a6e47a',
+} as const;
+
+const MASTER_EMAIL = 'bobgameak@gmail.com';
+const RESIDENT_EMAIL = 'volodya.litvinov.89@bk.ru';
+const RESIDENT_APARTMENT_ID = 'A-20';
 
 const POLICY = {
   memorySize: 19456,
@@ -13,11 +24,29 @@ const POLICY = {
   algoVersion: 'argon2id-v1',
 };
 
+const COMMON_BLOCKED_PASSWORDS = new Set([
+  '1234567890',
+  '123456789012',
+  'password123',
+  'password1234',
+  'qwerty12345',
+  'abr1-demo-2026',
+  'alanya12345',
+  'admin123456',
+]);
+
 function parseArgs(argv: string[]) {
   const args: Record<string, string | boolean> = {};
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i];
     if (!token.startsWith('--')) continue;
+    const eqIdx = token.indexOf('=');
+    if (eqIdx !== -1) {
+      const k = token.slice(2, eqIdx);
+      const v = token.slice(eqIdx + 1);
+      args[k] = v;
+      continue;
+    }
     const key = token.slice(2);
     const next = argv[i + 1];
     if (!next || next.startsWith('--')) {
@@ -32,6 +61,21 @@ function parseArgs(argv: string[]) {
 
 function sqlString(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
+}
+
+function validatePasswordStrength(password: string, email: string): string | null {
+  if (password.length < 10 || password.length > 128) {
+    return 'Password must be between 10 and 128 characters.';
+  }
+  const normalized = password.trim().toLowerCase();
+  if (COMMON_BLOCKED_PASSWORDS.has(normalized)) {
+    return 'Password is too common or blocked. Choose a unique staging password.';
+  }
+  const localPart = email.trim().toLowerCase().split('@')[0];
+  if (localPart && localPart.length >= 4 && normalized.includes(localPart)) {
+    return 'Password must not contain the account email identifier.';
+  }
+  return null;
 }
 
 async function hashPasswordArgon2id(password: string): Promise<string> {
@@ -65,72 +109,377 @@ VALUES
   ${values.join(',\n  ')};`;
 }
 
-async function main() {
-  const args = parseArgs(process.argv.slice(2));
-  const masterEmailRaw =
-    typeof args['master-email'] === 'string' ? args['master-email'].trim() : 'bobgameak@gmail.com';
-  const masterName =
-    typeof args['master-name'] === 'string' ? args['master-name'].trim() : 'ABR1 Master Manager';
-  const masterPassword =
-    typeof args['master-password'] === 'string'
-      ? args['master-password']
-      : process.env.ABR1_MASTER_PASSWORD ?? '';
+export function stripJsoncComments(raw: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  let inLineComment = false;
+  let inBlockComment = false;
 
-  const residentEmailRaw =
-    typeof args['resident-email'] === 'string'
-      ? args['resident-email'].trim()
-      : 'volodya.litvinov.89@bk.ru';
-  const residentName =
-    typeof args['resident-name'] === 'string' ? args['resident-name'].trim() : 'Volodymyr Litvinov';
-  const residentPassword =
-    typeof args['resident-password'] === 'string'
-      ? args['resident-password']
-      : process.env.ABR1_RESIDENT_A20_PASSWORD ?? '';
-  const residentApartmentId =
-    typeof args['resident-apartment'] === 'string' ? args['resident-apartment'].trim() : 'A-20';
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    const next = raw[i + 1];
 
-  const applyLocal = args['apply-local'] === true;
-  const dbName = typeof args.db === 'string' ? args.db : 'abr1-local';
-  const persistTo = typeof args['persist-to'] === 'string' ? args['persist-to'] : '';
-  const sqlOut = typeof args['sql-out'] === 'string' ? args['sql-out'] : '';
+    if (inLineComment) {
+      if (ch === '\n' || ch === '\r') {
+        inLineComment = false;
+        out += ch;
+      }
+      continue;
+    }
 
-  if (!masterPassword || !residentPassword) {
-    console.error(
-      'Usage: tsx scripts/bootstrap-dev-accounts.ts --master-password <pwd> --resident-password <pwd> [--apply-local] [--db abr1-local]'
-    );
-    process.exit(1);
+    if (inBlockComment) {
+      if (ch === '*' && next === '/') {
+        inBlockComment = false;
+        i += 1;
+      }
+      continue;
+    }
+
+    if (inString) {
+      out += ch;
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      inLineComment = true;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      inBlockComment = true;
+      i += 1;
+      continue;
+    }
+
+    out += ch;
   }
 
-  for (const pwd of [masterPassword, residentPassword]) {
-    if (pwd.length < 10 || pwd.length > 128) {
-      console.error('Error: Passwords must be between 10 and 128 characters.');
-      process.exit(1);
+  return out;
+}
+
+export function verifyStagingWranglerConfig(wranglerPath = path.resolve('wrangler.jsonc')): {
+  workerName: string;
+  dbName: string;
+  dbId: string;
+  appEnv: string;
+} {
+  if (!fs.existsSync(wranglerPath)) {
+    throw new Error(`wrangler.jsonc not found at ${wranglerPath}`);
+  }
+  const raw = fs.readFileSync(wranglerPath, 'utf8');
+  const parsed = JSON.parse(stripJsoncComments(raw)) as {
+    env?: {
+      staging?: {
+        name?: string;
+        vars?: { APP_ENV?: string };
+        d1_databases?: Array<{ binding?: string; database_name?: string; database_id?: string }>;
+      };
+    };
+  };
+
+  const staging = parsed.env?.staging;
+  if (!staging) {
+    throw new Error('wrangler.jsonc is missing env.staging configuration.');
+  }
+
+  const appEnv = staging.vars?.APP_ENV ?? '';
+  if (appEnv !== STAGING_TARGET.env) {
+    throw new Error(
+      `Refusing Staging operation: env.staging.vars.APP_ENV is "${appEnv}", expected "${STAGING_TARGET.env}".`
+    );
+  }
+
+  const dbBinding = staging.d1_databases?.find(
+    (db) => db.database_name === STAGING_TARGET.dbName || db.binding === 'DB'
+  );
+  if (!dbBinding) {
+    throw new Error(`env.staging.d1_databases does not define "${STAGING_TARGET.dbName}".`);
+  }
+  if (dbBinding.database_name !== STAGING_TARGET.dbName) {
+    throw new Error(
+      `Refusing Staging operation: env.staging database_name is "${dbBinding.database_name}", expected "${STAGING_TARGET.dbName}".`
+    );
+  }
+  if (dbBinding.database_id !== STAGING_TARGET.dbId) {
+    throw new Error(
+      `Refusing Staging operation: env.staging database_id is "${dbBinding.database_id}", expected "${STAGING_TARGET.dbId}".`
+    );
+  }
+
+  return {
+    workerName: staging.name ?? 'abr1-portal-staging',
+    dbName: dbBinding.database_name,
+    dbId: dbBinding.database_id,
+    appEnv,
+  };
+}
+
+function getWranglerCliArgsPrefix(): string[] {
+  const localWrangler = path.resolve('node_modules/wrangler/bin/wrangler.js');
+  if (fs.existsSync(localWrangler)) {
+    return [process.execPath, localWrangler];
+  }
+  return ['npx', 'wrangler'];
+}
+
+function runStagingD1QueryJson<T = Record<string, unknown>>(sql: string): T[] {
+  const [cmd, ...prefix] = getWranglerCliArgsPrefix();
+  const raw = execFileSync(
+    cmd,
+    [
+      ...prefix,
+      'd1',
+      'execute',
+      STAGING_TARGET.dbName,
+      '--remote',
+      '--env',
+      STAGING_TARGET.env,
+      '--json',
+      '--command',
+      sql,
+    ],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+  const parsed = JSON.parse(raw) as Array<{ results?: T[] }>;
+  return parsed[0]?.results ?? [];
+}
+
+function verifyRemoteStagingD1Metadata(): void {
+  const [cmd, ...prefix] = getWranglerCliArgsPrefix();
+  const raw = execFileSync(
+    cmd,
+    [...prefix, 'd1', 'info', STAGING_TARGET.dbName, '--env', STAGING_TARGET.env, '--json'],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+  const info = JSON.parse(raw) as {
+    uuid?: string;
+    id?: string;
+    database_id?: string;
+    name?: string;
+  };
+  const remoteId = info.uuid || info.database_id || info.id || '';
+  if (!remoteId) {
+    throw new Error('Remote D1 metadata did not return a database UUID.');
+  }
+  if (remoteId !== STAGING_TARGET.dbId) {
+    throw new Error(
+      `Remote D1 verification failed: expected ID "${STAGING_TARGET.dbId}", got "${remoteId}".`
+    );
+  }
+  if (info.name && info.name !== STAGING_TARGET.dbName) {
+    throw new Error(
+      `Remote D1 verification failed: expected name "${STAGING_TARGET.dbName}", got "${info.name}".`
+    );
+  }
+}
+
+interface ExistingAccountSnapshot {
+  personId: string;
+  emailNormalized: string;
+  status: string;
+  hasPassword: boolean;
+  roles: string[];
+  apartments: Array<{ apartmentId: string; relationshipType: string; canViewFinances: boolean }>;
+}
+
+function inspectStagingAccount(emailNormalized: string): ExistingAccountSnapshot | null {
+  const people = runStagingD1QueryJson<{
+    id: string;
+    email_normalized: string;
+    status: string;
+    has_password: number;
+  }>(
+    `SELECT id, email_normalized, status, CASE WHEN password_hash IS NOT NULL AND TRIM(password_hash) != '' THEN 1 ELSE 0 END AS has_password
+     FROM people
+     WHERE email_normalized = ${sqlString(emailNormalized)};`
+  );
+
+  if (people.length === 0) return null;
+  if (people.length > 1) {
+    throw new Error(`Integrity violation: multiple rows found in Staging for ${emailNormalized}`);
+  }
+
+  const p = people[0];
+  const roles = runStagingD1QueryJson<{ role: string }>(
+    `SELECT role FROM person_roles WHERE person_id = ${sqlString(p.id)} AND is_active = 1 AND revoked_at IS NULL;`
+  ).map((r) => r.role);
+
+  const apartments = runStagingD1QueryJson<{
+    apartment_id: string;
+    relationship_type: string;
+    can_view_finances: number;
+  }>(
+    `SELECT apartment_id, relationship_type, can_view_finances
+     FROM person_apartments
+     WHERE person_id = ${sqlString(p.id)} AND is_active = 1;`
+  ).map((a) => ({
+    apartmentId: a.apartment_id,
+    relationshipType: a.relationship_type,
+    canViewFinances: a.can_view_finances === 1,
+  }));
+
+  return {
+    personId: p.id,
+    emailNormalized: p.email_normalized,
+    status: p.status,
+    hasPassword: p.has_password === 1,
+    roles,
+    apartments,
+  };
+}
+
+function promptHidden(question: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!process.stdin.isTTY) {
+      reject(new Error('Non-interactive shell: set password environment variables instead.'));
+      return;
+    }
+
+    const stdin = process.stdin;
+    const stdout = process.stdout;
+    stdout.write(question);
+
+    let value = '';
+    const wasRaw = stdin.isRaw;
+    stdin.setRawMode?.(true);
+    stdin.resume();
+    stdin.setEncoding('utf8');
+
+    const cleanup = () => {
+      stdin.removeListener('data', onData);
+      stdin.setRawMode?.(Boolean(wasRaw));
+      stdin.pause();
+    };
+
+    const onData = (chunk: string) => {
+      for (const ch of chunk) {
+        if (ch === '\r' || ch === '\n') {
+          cleanup();
+          stdout.write('\n');
+          resolve(value);
+          return;
+        }
+        if (ch === '\u0003') {
+          cleanup();
+          stdout.write('\n');
+          reject(new Error('Aborted by user.'));
+          return;
+        }
+        if (ch === '\u007f' || ch === '\b') {
+          if (value.length > 0) value = value.slice(0, -1);
+          continue;
+        }
+        value += ch;
+      }
+    };
+
+    stdin.on('data', onData);
+  });
+}
+
+async function resolvePasswordForAccount(params: {
+  label: string;
+  email: string;
+  envNames: string[];
+  cliPassword?: string;
+  required: boolean;
+}): Promise<string | null> {
+  let raw = params.cliPassword;
+  if (!raw) {
+    for (const envName of params.envNames) {
+      if (process.env[envName]) {
+        raw = process.env[envName];
+        break;
+      }
     }
   }
-
-  const masterNormalized = masterEmailRaw.toLowerCase();
-  const residentNormalized = residentEmailRaw.toLowerCase();
-  if (masterNormalized === residentNormalized) {
-    console.error('Error: Master and test resident accounts must use distinct emails.');
-    process.exit(1);
+  if (!raw && params.required) {
+    if (process.stdin.isTTY) {
+      raw = await promptHidden(`Enter password for ${params.label} (${params.email}): `);
+    }
+  }
+  if (!raw) {
+    if (params.required) {
+      throw new Error(
+        `Missing password for ${params.label} (${params.email}). Set ${params.envNames.join(' or ')} or run interactively.`
+      );
+    }
+    return null;
   }
 
-  const [masterHash, residentHash] = await Promise.all([
-    hashPasswordArgon2id(masterPassword),
-    hashPasswordArgon2id(residentPassword),
-  ]);
+  const strengthErr = validatePasswordStrength(raw, params.email);
+  if (strengthErr) {
+    throw new Error(`Invalid password for ${params.label} (${params.email}): ${strengthErr}`);
+  }
+  return raw;
+}
 
+export interface BootstrapSqlOptions {
+  masterEmailRaw: string;
+  masterName: string;
+  masterPasswordHash: string | null;
+  residentEmailRaw: string;
+  residentName: string;
+  residentPasswordHash: string | null;
+  residentApartmentId: string;
+  preserveExistingPasswords: boolean;
+  sourceTag: string;
+}
+
+export function buildBootstrapSql(opts: BootstrapSqlOptions): string {
+  const masterNormalized = opts.masterEmailRaw.trim().toLowerCase();
+  const residentNormalized = opts.residentEmailRaw.trim().toLowerCase();
   const nowIso = new Date().toISOString();
   const masterPersonId = `per_${randomUUID().replace(/-/g, '')}`;
   const residentPersonId = `per_${randomUUID().replace(/-/g, '')}`;
-  const reqId = `cli_${createHash('sha256').update(nowIso + masterNormalized + residentNormalized).digest('hex').slice(0, 12)}`;
+  const reqId = `cli_${createHash('sha256')
+    .update(nowIso + masterNormalized + residentNormalized)
+    .digest('hex')
+    .slice(0, 12)}`;
 
-  const sql = `-- Idempotent ABR1 development accounts & apartments bootstrap generated at ${nowIso}
+  const masterHashExpr = opts.masterPasswordHash ? sqlString(opts.masterPasswordHash) : 'NULL';
+  const residentHashExpr = opts.residentPasswordHash ? sqlString(opts.residentPasswordHash) : 'NULL';
+
+  const masterPasswordUpdateSql = opts.preserveExistingPasswords
+    ? `password_hash = CASE
+    WHEN people.password_hash IS NOT NULL AND TRIM(people.password_hash) != '' THEN people.password_hash
+    ELSE COALESCE(excluded.password_hash, people.password_hash)
+  END,
+  password_algo_version = CASE
+    WHEN people.password_hash IS NOT NULL AND TRIM(people.password_hash) != '' THEN people.password_algo_version
+    ELSE COALESCE(excluded.password_algo_version, people.password_algo_version)
+  END,
+  password_updated_at = CASE
+    WHEN people.password_hash IS NOT NULL AND TRIM(people.password_hash) != '' THEN people.password_updated_at
+    ELSE COALESCE(excluded.password_updated_at, people.password_updated_at)
+  END,`
+    : `password_hash = COALESCE(excluded.password_hash, people.password_hash),
+  password_algo_version = COALESCE(excluded.password_algo_version, people.password_algo_version),
+  password_updated_at = COALESCE(excluded.password_updated_at, people.password_updated_at),`;
+
+  const residentPasswordUpdateSql = masterPasswordUpdateSql;
+
+  return `-- Idempotent ABR1 accounts & apartments bootstrap generated at ${nowIso}
 -- Never contains plaintext passwords (Argon2id PHC hashes only).
 
 ${buildApartmentsSeedSql(nowIso)}
 
--- 1. Master Account (${masterNormalized}) — preserve identity & existing relationships
+-- 1. Master Account (${masterNormalized}) — preserve identity, existing apartments & password unless missing/explicit reset
 INSERT INTO people (
   id, email, email_normalized, legal_original_name, preferred_language,
   status, password_hash, password_algo_version, password_updated_at,
@@ -138,14 +487,14 @@ INSERT INTO people (
 )
 VALUES (
   ${sqlString(masterPersonId)},
-  ${sqlString(masterEmailRaw)},
+  ${sqlString(opts.masterEmailRaw)},
   ${sqlString(masterNormalized)},
-  ${sqlString(masterName)},
+  ${sqlString(opts.masterName)},
   'ru',
   'active',
-  ${sqlString(masterHash)},
-  ${sqlString(POLICY.algoVersion)},
-  ${sqlString(nowIso)},
+  ${masterHashExpr},
+  ${opts.masterPasswordHash ? sqlString(POLICY.algoVersion) : 'NULL'},
+  ${opts.masterPasswordHash ? sqlString(nowIso) : 'NULL'},
   0,
   NULL,
   ${sqlString(nowIso)},
@@ -153,9 +502,7 @@ VALUES (
 )
 ON CONFLICT(email_normalized) DO UPDATE SET
   status = 'active',
-  password_hash = excluded.password_hash,
-  password_algo_version = excluded.password_algo_version,
-  password_updated_at = excluded.password_updated_at,
+  ${masterPasswordUpdateSql}
   failed_login_count = 0,
   locked_until = NULL,
   updated_at = excluded.updated_at;
@@ -175,13 +522,13 @@ SELECT
   'bootstrap.master.verified',
   'person',
   id,
-  '{"source":"cli_bootstrap_dev_accounts"}',
+  ${sqlString(JSON.stringify({ source: opts.sourceTag }))},
   ${sqlString(reqId)},
   ${sqlString(nowIso)}
 FROM people
 WHERE email_normalized = ${sqlString(masterNormalized)};
 
--- 2. Test Resident Account (${residentNormalized}) — strictly TENANT_RESIDENT linked to ${residentApartmentId} with can_view_finances=0
+-- 2. Test Resident Account (${residentNormalized}) — strictly TENANT_RESIDENT linked to ${opts.residentApartmentId} with can_view_finances=0
 INSERT INTO people (
   id, email, email_normalized, legal_original_name, preferred_language,
   status, password_hash, password_algo_version, password_updated_at,
@@ -189,14 +536,14 @@ INSERT INTO people (
 )
 VALUES (
   ${sqlString(residentPersonId)},
-  ${sqlString(residentEmailRaw)},
+  ${sqlString(opts.residentEmailRaw)},
   ${sqlString(residentNormalized)},
-  ${sqlString(residentName)},
+  ${sqlString(opts.residentName)},
   'ru',
   'active',
-  ${sqlString(residentHash)},
-  ${sqlString(POLICY.algoVersion)},
-  ${sqlString(nowIso)},
+  ${residentHashExpr},
+  ${opts.residentPasswordHash ? sqlString(POLICY.algoVersion) : 'NULL'},
+  ${opts.residentPasswordHash ? sqlString(nowIso) : 'NULL'},
   0,
   NULL,
   ${sqlString(nowIso)},
@@ -204,9 +551,7 @@ VALUES (
 )
 ON CONFLICT(email_normalized) DO UPDATE SET
   status = 'active',
-  password_hash = excluded.password_hash,
-  password_algo_version = excluded.password_algo_version,
-  password_updated_at = excluded.password_updated_at,
+  ${residentPasswordUpdateSql}
   failed_login_count = 0,
   locked_until = NULL,
   updated_at = excluded.updated_at;
@@ -228,7 +573,7 @@ ON CONFLICT(person_id, role) DO UPDATE SET
 UPDATE person_apartments
 SET is_active = 0, can_view_finances = 0, valid_to = ${sqlString(nowIso)}, updated_at = ${sqlString(nowIso)}
 WHERE person_id = (SELECT id FROM people WHERE email_normalized = ${sqlString(residentNormalized)})
-  AND apartment_id != ${sqlString(residentApartmentId)}
+  AND (apartment_id != ${sqlString(opts.residentApartmentId)} OR relationship_type != 'tenant')
   AND is_active = 1;
 
 INSERT INTO person_apartments (
@@ -239,7 +584,7 @@ INSERT INTO person_apartments (
 SELECT
   ${sqlString(`pa_${randomUUID().replace(/-/g, '')}`)},
   id,
-  ${sqlString(residentApartmentId)},
+  ${sqlString(opts.residentApartmentId)},
   'tenant',
   1,
   0,
@@ -268,12 +613,255 @@ SELECT
   'bootstrap.test_resident.verified',
   'person',
   id,
-  '{"source":"cli_bootstrap_dev_accounts","apartmentId":"A-20","canViewFinances":false}',
+  ${sqlString(JSON.stringify({ source: opts.sourceTag, apartmentId: opts.residentApartmentId, canViewFinances: false }))},
   ${sqlString(reqId)},
   ${sqlString(nowIso)}
 FROM people
 WHERE email_normalized = ${sqlString(residentNormalized)};
 `;
+}
+
+function assertNotProductionRequested(args: Record<string, string | boolean>): void {
+  const envArg = typeof args.env === 'string' ? args.env.trim().toLowerCase() : '';
+  const dbArg = typeof args.db === 'string' ? args.db.trim().toLowerCase() : '';
+  if (
+    args.production === true ||
+    args['apply-production'] === true ||
+    envArg === 'production' ||
+    envArg === 'prod' ||
+    dbArg.includes('production') ||
+    dbArg.includes('prod')
+  ) {
+    throw new Error('SECURITY BLOCK: Production target is strictly prohibited in this script.');
+  }
+}
+
+async function runStagingInspectAndMaybeApply(args: Record<string, string | boolean>): Promise<void> {
+  const inspectOnly = args['inspect-staging'] === true;
+  const applyStaging = args['apply-staging'] === true;
+  const resetExistingPasswords = args['reset-existing-passwords'] === true;
+
+  if (args['apply-local'] === true || args['persist-to'] || args['sql-out']) {
+    throw new Error('Staging mode cannot be combined with --apply-local, --persist-to, or --sql-out.');
+  }
+  if (typeof args.env === 'string' && args.env !== STAGING_TARGET.env) {
+    throw new Error(`Staging mode requires --env ${STAGING_TARGET.env}.`);
+  }
+  if (typeof args.db === 'string' && args.db !== STAGING_TARGET.dbName) {
+    throw new Error(`Staging mode requires --db ${STAGING_TARGET.dbName}.`);
+  }
+  if (typeof args['master-password'] === 'string' || typeof args['resident-password'] === 'string') {
+    throw new Error(
+      'SECURITY BLOCK: Do not pass Staging passwords via CLI flags. Use ABR1_STAGING_MASTER_PASSWORD / ABR1_STAGING_RESIDENT_PASSWORD env vars or hidden interactive prompts.'
+    );
+  }
+
+  const cfg = verifyStagingWranglerConfig();
+  console.log(
+    `Verified wrangler.jsonc Staging target: worker=${cfg.workerName}, db=${cfg.dbName}, id=${cfg.dbId}, env=${cfg.appEnv}.`
+  );
+
+  verifyRemoteStagingD1Metadata();
+  console.log(`Verified remote Cloudflare D1 target "${STAGING_TARGET.dbName}" (${STAGING_TARGET.dbId}).`);
+
+  const migCountRows = runStagingD1QueryJson<{ count: number }>('SELECT COUNT(*) AS count FROM d1_migrations;');
+  const migCount = Number(migCountRows[0]?.count ?? 0);
+  if (migCount < 5) {
+    throw new Error(`Expected >= 5 applied D1 migrations in Staging, found ${migCount}.`);
+  }
+  console.log(`Staging D1 schema check passed (${migCount} applied migrations).`);
+
+  const beforeMaster = inspectStagingAccount(MASTER_EMAIL);
+  const beforeResident = inspectStagingAccount(RESIDENT_EMAIL);
+
+  console.log('Pre-provisioning Staging account state (no secrets printed):');
+  console.log(
+    JSON.stringify(
+      {
+        master: beforeMaster
+          ? { ...beforeMaster }
+          : { emailNormalized: MASTER_EMAIL, exists: false },
+        resident: beforeResident
+          ? { ...beforeResident }
+          : { emailNormalized: RESIDENT_EMAIL, exists: false },
+      },
+      null,
+      2
+    )
+  );
+
+  if (inspectOnly && !applyStaging) {
+    return;
+  }
+
+  const masterNeedsPassword = !beforeMaster?.hasPassword || resetExistingPasswords;
+  const residentNeedsPassword = !beforeResident?.hasPassword || resetExistingPasswords;
+
+  const masterPassword = await resolvePasswordForAccount({
+    label: 'Staging Master (MANAGER)',
+    email: MASTER_EMAIL,
+    envNames: ['ABR1_STAGING_MASTER_PASSWORD', 'ABR1_MASTER_PASSWORD'],
+    required: masterNeedsPassword,
+  });
+
+  const residentPassword = await resolvePasswordForAccount({
+    label: 'Staging Resident (A-20)',
+    email: RESIDENT_EMAIL,
+    envNames: ['ABR1_STAGING_RESIDENT_PASSWORD', 'ABR1_RESIDENT_A20_PASSWORD'],
+    required: residentNeedsPassword,
+  });
+
+  if (masterPassword && residentPassword && masterPassword === residentPassword) {
+    throw new Error('Master and Resident Staging accounts must use distinct passwords.');
+  }
+
+  const [masterHash, residentHash] = await Promise.all([
+    masterPassword ? hashPasswordArgon2id(masterPassword) : Promise.resolve(null),
+    residentPassword ? hashPasswordArgon2id(residentPassword) : Promise.resolve(null),
+  ]);
+
+  const sql = buildBootstrapSql({
+    masterEmailRaw: MASTER_EMAIL,
+    masterName: 'ABR1 Master Manager',
+    masterPasswordHash: masterHash,
+    residentEmailRaw: RESIDENT_EMAIL,
+    residentName: 'Volodymyr Litvinov',
+    residentPasswordHash: residentHash,
+    residentApartmentId: RESIDENT_APARTMENT_ID,
+    preserveExistingPasswords: !resetExistingPasswords,
+    sourceTag: 'cli_bootstrap_staging_accounts',
+  });
+
+  const tmpFile = path.join(os.tmpdir(), `abr1-staging-accounts-${Date.now()}-${process.pid}.sql`);
+  fs.writeFileSync(tmpFile, sql, { encoding: 'utf8', mode: 0o600 });
+  try {
+    const [cmd, ...prefix] = getWranglerCliArgsPrefix();
+    execFileSync(
+      cmd,
+      [
+        ...prefix,
+        'd1',
+        'execute',
+        STAGING_TARGET.dbName,
+        '--remote',
+        '--env',
+        STAGING_TARGET.env,
+        '--yes',
+        '--file',
+        tmpFile,
+      ],
+      { stdio: 'inherit' }
+    );
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
+
+  const afterMaster = inspectStagingAccount(MASTER_EMAIL);
+  const afterResident = inspectStagingAccount(RESIDENT_EMAIL);
+  console.log('Post-provisioning Staging verification:');
+  console.log(JSON.stringify({ master: afterMaster, resident: afterResident }, null, 2));
+
+  if (!afterMaster || afterMaster.status !== 'active' || !afterMaster.roles.includes('MANAGER') || !afterMaster.hasPassword) {
+    throw new Error('Post-provisioning verification failed for Master account in Staging.');
+  }
+  if (
+    !afterResident ||
+    afterResident.status !== 'active' ||
+    afterResident.roles.length !== 1 ||
+    afterResident.roles[0] !== 'TENANT_RESIDENT' ||
+    afterResident.apartments.length !== 1 ||
+    afterResident.apartments[0].apartmentId !== RESIDENT_APARTMENT_ID ||
+    afterResident.apartments[0].relationshipType !== 'tenant' ||
+    afterResident.apartments[0].canViewFinances !== false ||
+    !afterResident.hasPassword
+  ) {
+    throw new Error('Post-provisioning verification failed for Resident A-20 account in Staging.');
+  }
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  assertNotProductionRequested(args);
+
+  if (args['apply-staging'] === true || args['inspect-staging'] === true) {
+    await runStagingInspectAndMaybeApply(args);
+    return;
+  }
+
+  const masterEmailRaw =
+    typeof args['master-email'] === 'string' ? args['master-email'].trim() : MASTER_EMAIL;
+  const masterName =
+    typeof args['master-name'] === 'string' ? args['master-name'].trim() : 'ABR1 Master Manager';
+  const masterPassword =
+    typeof args['master-password'] === 'string'
+      ? args['master-password']
+      : process.env.ABR1_MASTER_PASSWORD ?? '';
+
+  const residentEmailRaw =
+    typeof args['resident-email'] === 'string'
+      ? args['resident-email'].trim()
+      : RESIDENT_EMAIL;
+  const residentName =
+    typeof args['resident-name'] === 'string' ? args['resident-name'].trim() : 'Volodymyr Litvinov';
+  const residentPassword =
+    typeof args['resident-password'] === 'string'
+      ? args['resident-password']
+      : process.env.ABR1_RESIDENT_A20_PASSWORD ?? '';
+  const residentApartmentId =
+    typeof args['resident-apartment'] === 'string'
+      ? args['resident-apartment'].trim()
+      : RESIDENT_APARTMENT_ID;
+
+  const applyLocal = args['apply-local'] === true;
+  const dbName = typeof args.db === 'string' ? args.db : 'abr1-local';
+  const persistTo = typeof args['persist-to'] === 'string' ? args['persist-to'] : '';
+  const sqlOut = typeof args['sql-out'] === 'string' ? args['sql-out'] : '';
+  const preserveExistingPasswords = args['preserve-existing-passwords'] === true;
+
+  if (!masterPassword || !residentPassword) {
+    console.error(
+      'Usage:\n' +
+        '  Local:   tsx scripts/bootstrap-dev-accounts.ts --master-password <pwd> --resident-password <pwd> [--apply-local] [--db abr1-local]\n' +
+        '  Staging: ABR1_STAGING_MASTER_PASSWORD=... ABR1_STAGING_RESIDENT_PASSWORD=... tsx scripts/bootstrap-dev-accounts.ts --apply-staging [--reset-existing-passwords]\n' +
+        '  Inspect: tsx scripts/bootstrap-dev-accounts.ts --inspect-staging'
+    );
+    process.exit(1);
+  }
+
+  const masterNormalized = masterEmailRaw.toLowerCase();
+  const residentNormalized = residentEmailRaw.toLowerCase();
+  if (masterNormalized === residentNormalized) {
+    console.error('Error: Master and test resident accounts must use distinct emails.');
+    process.exit(1);
+  }
+
+  for (const [label, pwd, email] of [
+    ['Master', masterPassword, masterNormalized],
+    ['Resident', residentPassword, residentNormalized],
+  ] as const) {
+    const err = validatePasswordStrength(pwd, email);
+    if (err) {
+      console.error(`Error (${label}): ${err}`);
+      process.exit(1);
+    }
+  }
+
+  const [masterHash, residentHash] = await Promise.all([
+    hashPasswordArgon2id(masterPassword),
+    hashPasswordArgon2id(residentPassword),
+  ]);
+
+  const sql = buildBootstrapSql({
+    masterEmailRaw,
+    masterName,
+    masterPasswordHash: masterHash,
+    residentEmailRaw,
+    residentName,
+    residentPasswordHash: residentHash,
+    residentApartmentId,
+    preserveExistingPasswords,
+    sourceTag: 'cli_bootstrap_dev_accounts',
+  });
 
   if (sqlOut) {
     fs.writeFileSync(sqlOut, sql, { encoding: 'utf8', mode: 0o600 });
@@ -284,13 +872,16 @@ WHERE email_normalized = ${sqlString(residentNormalized)};
     const tmpFile = path.join(os.tmpdir(), `abr1-dev-accounts-${Date.now()}.sql`);
     fs.writeFileSync(tmpFile, sql, { encoding: 'utf8', mode: 0o600 });
     try {
-      const cmdArgs = ['wrangler', 'd1', 'execute', dbName, '--local'];
+      const [cmd, ...prefix] = getWranglerCliArgsPrefix();
+      const cmdArgs = [...prefix, 'd1', 'execute', dbName, '--local'];
       if (persistTo) {
         cmdArgs.push('--persist-to', persistTo);
       }
       cmdArgs.push('--file', tmpFile);
-      execFileSync('npx', cmdArgs, { stdio: 'inherit' });
-      console.log(`Provisioned Master (${masterNormalized}) and Resident A-20 (${residentNormalized}) in "${dbName}".`);
+      execFileSync(cmd, cmdArgs, { stdio: 'inherit' });
+      console.log(
+        `Provisioned Master (${masterNormalized}) and Resident ${residentApartmentId} (${residentNormalized}) in "${dbName}".`
+      );
     } finally {
       fs.rmSync(tmpFile, { force: true });
     }
@@ -299,7 +890,13 @@ WHERE email_normalized = ${sqlString(residentNormalized)};
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isDirectEntry =
+  typeof process.argv[1] === 'string' &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isDirectEntry) {
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}

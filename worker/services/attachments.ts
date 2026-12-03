@@ -311,7 +311,7 @@ export async function loadActiveAttachment(
        a.*,
        p.legal_original_name AS uploaded_by_name
      FROM request_attachments a
-     INNER JOIN people p ON p.id = a.uploaded_by_person_id
+     LEFT JOIN people p ON p.id = a.uploaded_by_person_id
      WHERE a.id = ?
        AND a.request_id = ?
        AND a.deleted_at IS NULL
@@ -331,7 +331,7 @@ export async function listActiveAttachments(
        a.*,
        p.legal_original_name AS uploaded_by_name
      FROM request_attachments a
-     INNER JOIN people p ON p.id = a.uploaded_by_person_id
+     LEFT JOIN people p ON p.id = a.uploaded_by_person_id
      WHERE a.request_id = ?
        AND a.deleted_at IS NULL
      ORDER BY a.created_at ASC`

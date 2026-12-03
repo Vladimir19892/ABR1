@@ -279,7 +279,7 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface flex">
+    <div className="min-h-screen bg-surface text-on-surface flex min-w-0 overflow-x-clip">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block w-60 bg-surface-card border-e border-outline shrink-0 sticky top-0 h-screen">
         {sidebarContent}
@@ -293,7 +293,7 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
             if (e.target === e.currentTarget) setMobileMenuOpen(false);
           }}
         >
-          <aside className="w-64 bg-surface-card h-full border-e border-outline shadow-xl">
+          <aside className="w-64 max-w-[85vw] bg-surface-card h-full border-e border-outline shadow-xl">
             {sidebarContent}
           </aside>
         </div>
@@ -301,8 +301,8 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-14 bg-surface-card/95 backdrop-blur-sm border-b border-outline px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-30 h-14 bg-surface-card/95 backdrop-blur-sm border-b border-outline px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
@@ -311,13 +311,13 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
             >
               <Menu className="w-4 h-4" />
             </button>
-            <div className="text-sm font-bold text-primary truncate">
+            <div className="text-sm font-bold text-primary truncate min-w-0">
               {currentRouteTitle}
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <form onSubmit={handleSearchSubmit} className="hidden sm:block relative w-52 md:w-64">
+            <form onSubmit={handleSearchSubmit} className="hidden sm:block relative w-48 md:w-64">
               <Search className="w-3.5 h-3.5 text-on-surface-muted absolute start-3 top-2.5" />
               <input
                 type="text"
@@ -328,13 +328,13 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
               />
             </form>
 
-            <div className="flex items-center gap-1 px-2 py-1 rounded-lg border border-outline bg-surface">
+            <div className="flex items-center gap-1 px-2 py-1 rounded-lg border border-outline bg-surface max-w-[118px] sm:max-w-none">
               <Globe className="w-3.5 h-3.5 text-secondary shrink-0" aria-hidden="true" />
               <select
                 value={lang}
                 onChange={(e) => setLanguage(e.target.value as LanguageCode)}
                 aria-label={t.common.languageAria}
-                className="bg-transparent text-xs font-semibold text-primary focus:outline-none cursor-pointer"
+                className="bg-transparent text-xs font-semibold text-primary focus:outline-none cursor-pointer min-w-0 max-w-full truncate"
               >
                 {SUPPORTED_LANGUAGES.map((code) => (
                   <option key={code} value={code}>
@@ -350,7 +350,7 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-[1200px] w-full mx-auto">{children}</main>
+        <main className="flex-1 min-w-0 p-3 sm:p-6 max-w-[1200px] w-full mx-auto">{children}</main>
       </div>
     </div>
   );

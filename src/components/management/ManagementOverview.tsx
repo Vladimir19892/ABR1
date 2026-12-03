@@ -81,10 +81,10 @@ export function ManagementOverview() {
       : t.management.overview.periodYearShort;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-primary">{t.management.overview.title}</h1>
+    <div className="space-y-6 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold text-primary break-words">{t.management.overview.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">{t.management.overview.subtitle}</p>
         </div>
 
@@ -92,7 +92,7 @@ export function ManagementOverview() {
           value={period}
           onChange={(e) => setPeriod(e.target.value as typeof period)}
           aria-label={t.management.overview.periodAria}
-          className="self-start px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-xs font-semibold text-primary"
+          className="self-start max-w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-xs font-semibold text-primary"
         >
           <option value="2026-11">{t.management.overview.periodNov}</option>
           <option value="2026-Q4">{t.management.overview.periodQ4}</option>
@@ -217,45 +217,45 @@ export function ManagementOverview() {
       </div>
 
       {/* Chart + Debt by Block */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <section className="lg:col-span-7 bg-surface-card border border-outline rounded-2xl p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
+        <section className="lg:col-span-7 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <div>
+            <div className="min-w-0">
               <h2 className="text-base font-bold text-primary">{t.management.overview.chartTitle}</h2>
               <p className="text-xs text-on-surface-muted">{t.management.overview.chartSub}</p>
             </div>
-            <div className="flex items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-3 text-xs">
               <span className="inline-flex items-center gap-1.5 text-primary font-medium">
-                <span className="w-2.5 h-2.5 rounded-sm bg-accent" />
+                <span className="w-2.5 h-2.5 rounded-sm bg-accent shrink-0" />
                 {t.management.overview.chartIncome}
               </span>
               <span className="inline-flex items-center gap-1.5 text-on-surface-muted font-medium">
-                <span className="w-2.5 h-2.5 rounded-sm bg-primary/40" />
+                <span className="w-2.5 h-2.5 rounded-sm bg-primary/40 shrink-0" />
                 {t.management.overview.chartExpense}
               </span>
             </div>
           </div>
 
-          <div className="grid grid-cols-6 gap-3 h-48 items-end pt-4 border-b border-outline pb-2">
+          <div className="grid grid-cols-6 gap-1 sm:gap-3 h-48 items-end pt-4 border-b border-outline pb-2 min-w-0">
             {MONTHLY_CHART.map((bar) => (
-              <div key={bar.periodKey} className="flex flex-col items-center h-full justify-end gap-1.5">
-                <div className="w-full flex items-end justify-center gap-1.5 flex-1">
+              <div key={bar.periodKey} className="flex flex-col items-center h-full justify-end gap-1.5 min-w-0">
+                <div className="w-full flex items-end justify-center gap-1 sm:gap-1.5 flex-1 min-w-0">
                   <div
-                    className="w-4 sm:w-5 rounded-t-md bg-accent transition-all"
+                    className="w-2.5 sm:w-4 md:w-5 rounded-t-md bg-accent transition-all"
                     style={{ height: `${Math.round((bar.income / maxChartVal) * 100)}%` }}
                     title={format(t.management.overview.chartIncomeTooltip, {
                       amount: formatMoney(bar.income),
                     })}
                   />
                   <div
-                    className="w-4 sm:w-5 rounded-t-md bg-primary/35 transition-all"
+                    className="w-2.5 sm:w-4 md:w-5 rounded-t-md bg-primary/35 transition-all"
                     style={{ height: `${Math.round((bar.expense / maxChartVal) * 100)}%` }}
                     title={format(t.management.overview.chartExpenseTooltip, {
                       amount: formatMoney(bar.expense),
                     })}
                   />
                 </div>
-                <span className="text-xs font-semibold text-on-surface-muted">
+                <span className="text-[11px] sm:text-xs font-semibold text-on-surface-muted truncate max-w-full">
                   {formatMonthShort(bar.periodKey)}
                 </span>
               </div>
@@ -263,7 +263,7 @@ export function ManagementOverview() {
           </div>
         </section>
 
-        <section className="lg:col-span-5 bg-surface-card border border-outline rounded-2xl p-5 flex flex-col justify-between space-y-4">
+        <section className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-4">
           <div>
             <h2 className="text-base font-bold text-primary">{t.management.overview.debtsByBlockTitle}</h2>
             <p className="text-xs text-on-surface-muted mt-0.5">
@@ -303,7 +303,7 @@ export function ManagementOverview() {
             </div>
           </div>
 
-          <div className="pt-3 border-t border-outline space-y-2">
+          <div className="pt-3 border-t border-outline space-y-2 min-w-0">
             <div className="text-xs font-bold text-primary">{t.management.overview.operationalSignals}</div>
             {debtorApts.slice(0, 2).map((d) => (
               <button
@@ -313,12 +313,12 @@ export function ManagementOverview() {
                   setSelectedAdminApartmentId(d.id);
                   setManagementRoute('apartment-details');
                 }}
-                className="w-full p-2.5 rounded-xl bg-danger-surface/60 hover:bg-danger-surface text-xs flex items-center justify-between gap-2 text-start cursor-pointer"
+                className="w-full p-2.5 rounded-xl bg-danger-surface/60 hover:bg-danger-surface text-xs flex flex-wrap items-center justify-between gap-2 text-start cursor-pointer min-w-0"
               >
-                <span className="font-semibold text-primary tabular-nums">
+                <span className="font-semibold text-primary tabular-nums min-w-0 break-words">
                   {t.common.aptShort} <bdi dir="ltr">{d.id}</bdi> · {d.ownerName}
                 </span>
-                <span className="font-bold text-danger tabular-nums">
+                <span className="font-bold text-danger tabular-nums shrink-0">
                   <bdi dir="ltr">{formatMoney(d.balance)}</bdi>
                 </span>
               </button>
@@ -328,23 +328,23 @@ export function ManagementOverview() {
       </div>
 
       {/* Recent Payments & Active Requests */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <section className="lg:col-span-7 bg-surface-card border border-outline rounded-2xl p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-bold text-primary flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-accent" />
-              {t.management.overview.recentPaymentsTitle}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
+        <section className="lg:col-span-7 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h2 className="text-base font-bold text-primary flex items-center gap-2 min-w-0">
+              <CreditCard className="w-4 h-4 text-accent shrink-0" />
+              <span>{t.management.overview.recentPaymentsTitle}</span>
             </h2>
             <button
               type="button"
               onClick={() => setManagementRoute('finances-payments')}
-              className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer"
+              className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer shrink-0"
             >
               {t.management.overview.allPaymentsBtn}
               <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </button>
           </div>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto max-w-full">
             <table className="w-full text-xs">
               <thead>
                 <tr className="text-on-surface-muted border-b border-outline text-start">
@@ -383,13 +383,13 @@ export function ManagementOverview() {
         </section>
 
         {hasServiceDeskAccess && (
-          <section className="lg:col-span-5 bg-surface-card border border-outline rounded-2xl p-5">
-            <div className="flex items-center justify-between mb-4">
+          <section className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="text-base font-bold text-primary">{t.management.overview.activeRequestsTitle}</h2>
               <button
                 type="button"
                 onClick={() => setManagementRoute('maintenance')}
-                className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer"
+                className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer shrink-0"
               >
                 {t.management.overview.serviceDeskBtn}
                 <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />

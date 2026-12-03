@@ -48,11 +48,11 @@ export function PaymentInstructions() {
         </div>
       </div>
 
-      <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline">
-        <div className="p-4 flex items-center justify-between gap-3">
-          <div>
+      <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline min-w-0">
+        <div className="p-4 flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-xs text-on-surface-muted">{t.paymentInstructions.recipient}</div>
-            <div className="text-sm font-bold text-primary mt-0.5">
+            <div className="text-sm font-bold text-primary mt-0.5 break-words">
               <bdi dir="ltr">{settings.bankRecipient}</bdi>
             </div>
           </div>
@@ -66,17 +66,17 @@ export function PaymentInstructions() {
           </button>
         </div>
 
-        <div className="p-4 flex items-center justify-between gap-3">
-          <div>
+        <div className="p-4 flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div className="min-w-0">
             <div className="text-xs text-on-surface-muted">{t.paymentInstructions.bank}</div>
-            <div className="text-sm font-semibold text-primary mt-0.5">
+            <div className="text-sm font-semibold text-primary mt-0.5 break-words">
               <bdi dir="ltr">{settings.bankName}</bdi>
             </div>
           </div>
         </div>
 
-        <div className="p-4 flex items-center justify-between gap-3">
-          <div className="min-w-0">
+        <div className="p-4 flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-xs text-on-surface-muted">{t.paymentInstructions.ibanLabel}</div>
             <div className="text-sm font-mono font-bold text-primary mt-0.5 break-all">
               <bdi dir="ltr">{settings.bankIban}</bdi>
@@ -92,10 +92,10 @@ export function PaymentInstructions() {
           </button>
         </div>
 
-        <div className="p-4 flex items-center justify-between gap-3 bg-accent-surface/40">
-          <div>
+        <div className="p-4 flex flex-wrap items-center justify-between gap-3 bg-accent-surface/40 min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="text-xs text-on-surface-muted">{t.paymentInstructions.referenceLabel}</div>
-            <div className="text-sm font-mono font-bold text-primary mt-0.5">
+            <div className="text-sm font-mono font-bold text-primary mt-0.5 break-words">
               <bdi dir="ltr">{reference}</bdi>
             </div>
           </div>
@@ -109,8 +109,8 @@ export function PaymentInstructions() {
           </button>
         </div>
 
-        <div className="p-4 flex items-center justify-between gap-3">
-          <div>
+        <div className="p-4 flex flex-wrap items-center justify-between gap-3 min-w-0">
+          <div className="min-w-0">
             <div className="text-xs text-on-surface-muted">
               {format(t.paymentInstructions.monthlyTariff, { apt: apt.id })}
             </div>

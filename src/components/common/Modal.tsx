@@ -42,13 +42,13 @@ export function Modal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`w-full ${maxWidthClass} bg-surface-card border border-outline rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col`}>
-        <div className="px-5 py-4 border-b border-outline flex items-start justify-between gap-3">
-          <div>
-            <h2 id="abr1-modal-title" className="text-base font-bold text-primary">
+      <div className={`w-full min-w-0 ${maxWidthClass} bg-surface-card border border-outline rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col`}>
+        <div className="px-4 sm:px-5 py-4 border-b border-outline flex items-start justify-between gap-3 min-w-0">
+          <div className="min-w-0 flex-1">
+            <h2 id="abr1-modal-title" className="text-base font-bold text-primary break-words">
               {title}
             </h2>
-            {subtitle && <p className="text-xs text-on-surface-muted mt-0.5">{subtitle}</p>}
+            {subtitle && <p className="text-xs text-on-surface-muted mt-0.5 break-words">{subtitle}</p>}
           </div>
           <button
             type="button"
@@ -59,7 +59,7 @@ export function Modal({
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-5 overflow-y-auto">{children}</div>
+        <div className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden min-w-0">{children}</div>
       </div>
     </div>
   );

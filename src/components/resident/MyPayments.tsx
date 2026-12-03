@@ -51,17 +51,17 @@ export function MyPayments() {
   const yearFormatted = formatNumber(2026, { useGrouping: false });
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-primary">
+    <div className="space-y-5 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-primary break-words">
             {format(t.payments.title, { apt: apt.id })}
           </h1>
           <p className="text-xs text-on-surface-muted mt-0.5">
             {format(t.payments.subtitle, { apt: apt.id, year: yearFormatted })}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setResidentRoute('monthly-charges')}
@@ -81,34 +81,34 @@ export function MyPayments() {
       </div>
 
       {/* Summary Banner */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div>
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-4 gap-4 min-w-0">
+        <div className="min-w-0">
           <div className="text-xs text-on-surface-muted">{t.payments.currentBalance}</div>
-          <div className={`text-lg font-bold mt-0.5 tabular-nums ${apt.balance > 0 ? 'text-danger' : 'text-primary'}`}>
+          <div className={`text-lg font-bold mt-0.5 tabular-nums break-words ${apt.balance > 0 ? 'text-danger' : 'text-primary'}`}>
             <bdi dir="ltr">{formatMoney(apt.balance)}</bdi>
           </div>
         </div>
-        <div>
+        <div className="min-w-0">
           <div className="text-xs text-on-surface-muted">
             {format(t.payments.chargedYear, { year: yearFormatted })}
           </div>
-          <div className="text-lg font-bold text-primary mt-0.5 tabular-nums">
+          <div className="text-lg font-bold text-primary mt-0.5 tabular-nums break-words">
             <bdi dir="ltr">{formatMoney(apt.charged2026)}</bdi>
           </div>
         </div>
-        <div>
+        <div className="min-w-0">
           <div className="text-xs text-on-surface-muted">
             {format(t.payments.paidYear, { year: yearFormatted })}
           </div>
-          <div className="text-lg font-bold text-success mt-0.5 tabular-nums">
+          <div className="text-lg font-bold text-success mt-0.5 tabular-nums break-words">
             <bdi dir="ltr">{formatMoney(apt.paid2026)}</bdi>
           </div>
         </div>
-        <div>
+        <div className="min-w-0">
           <div className="text-xs text-on-surface-muted">{t.payments.paymentStatus}</div>
           <div className="inline-flex items-center gap-1 text-xs font-semibold text-success mt-1.5 tabular-nums">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
-            {format(t.payments.paidThroughValue, { date: formatDate(apt.paidThrough) })}
+            <span className="break-words">{format(t.payments.paidThroughValue, { date: formatDate(apt.paidThrough) })}</span>
           </div>
         </div>
       </div>
@@ -139,13 +139,13 @@ export function MyPayments() {
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-outline">
-          <Calendar className="w-4 h-4 text-on-surface-muted" />
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-outline min-w-0">
+          <Calendar className="w-4 h-4 text-on-surface-muted shrink-0" />
           <select
             value={periodFilter}
             onChange={(e) => setPeriodFilter(e.target.value as typeof periodFilter)}
             aria-label={t.common.period}
-            className="px-3 py-1.5 rounded-lg border border-outline bg-surface text-xs font-semibold text-primary focus:outline-none focus:border-accent"
+            className="max-w-full min-w-0 px-3 py-1.5 rounded-lg border border-outline bg-surface text-xs font-semibold text-primary focus:outline-none focus:border-accent"
           >
             <option value="all">{format(t.common.allPeriodsYear, { year: yearFormatted })}</option>
             {availablePeriods.map((key) => (
@@ -158,13 +158,13 @@ export function MyPayments() {
           </select>
 
           {periodFilter === 'custom' && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0 max-w-full">
               <input
                 type="date"
                 dir="ltr"
                 value={customFrom}
                 onChange={(e) => setCustomFrom(e.target.value)}
-                className="px-2.5 py-1 rounded-lg border border-outline bg-surface text-xs text-primary"
+                className="max-w-full min-w-0 px-2.5 py-1 rounded-lg border border-outline bg-surface text-xs text-primary"
               />
               <span className="text-xs text-on-surface-muted">—</span>
               <input
@@ -172,7 +172,7 @@ export function MyPayments() {
                 dir="ltr"
                 value={customTo}
                 onChange={(e) => setCustomTo(e.target.value)}
-                className="px-2.5 py-1 rounded-lg border border-outline bg-surface text-xs text-primary"
+                className="max-w-full min-w-0 px-2.5 py-1 rounded-lg border border-outline bg-surface text-xs text-primary"
               />
             </div>
           )}
@@ -180,7 +180,7 @@ export function MyPayments() {
       </div>
 
       {/* Transaction List */}
-      <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline">
+      <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline min-w-0">
         {aptTxs.length === 0 ? (
           <div className="p-8 text-center text-sm text-on-surface-muted">
             {t.payments.emptyFiltered}
@@ -197,16 +197,16 @@ export function MyPayments() {
                   setSelectedTransactionId(tx.id);
                   setResidentRoute('transaction-details');
                 }}
-                className="w-full p-4 flex items-center justify-between gap-4 text-start hover:bg-surface/70 transition-colors cursor-pointer"
+                className="w-full p-4 flex flex-wrap min-[380px]:flex-nowrap items-center justify-between gap-3 text-start hover:bg-surface/70 transition-colors cursor-pointer min-w-0"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-primary">{txLoc.title}</span>
+                    <span className="text-sm font-bold text-primary break-words">{txLoc.title}</span>
                     <span className="text-xs text-on-surface-muted tabular-nums font-mono">
                       <bdi dir="ltr">{tx.id}</bdi>
                     </span>
                   </div>
-                  <div className="text-xs text-on-surface-muted mt-1 tabular-nums">
+                  <div className="text-xs text-on-surface-muted mt-1 tabular-nums break-words">
                     {formatDate(tx.date)} · {txLoc.periodLabel} · {txLoc.method} · {txLoc.statusLabel}
                   </div>
                 </div>
@@ -220,7 +220,7 @@ export function MyPayments() {
                       {formatMoney(isPayment ? tx.amount : -tx.amount, { signed: true })}
                     </bdi>
                   </span>
-                  <ArrowRight className="w-4 h-4 text-on-surface-muted rtl:rotate-180" />
+                  <ArrowRight className="w-4 h-4 text-on-surface-muted rtl:rotate-180 shrink-0" />
                 </div>
               </button>
             );

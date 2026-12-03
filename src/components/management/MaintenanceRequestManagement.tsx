@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -148,7 +148,7 @@ export function MaintenanceRequestManagement() {
     setLoading(false);
   };
 
-  const refreshDetailSilently = async (id: string) => {
+  const refreshDetailSilently = useCallback(async (id: string) => {
     if (!id) return;
     const res = await getServiceDeskRequestDetail(id);
     if (res.ok) {
@@ -157,7 +157,21 @@ export function MaintenanceRequestManagement() {
     } else if (res.status === 401) {
       handleApiUnauthorized();
     }
-  };
+  }, [handleApiUnauthorized]);
+
+  const handleAttachmentCountChange = useCallback((newCount: number) => {
+    setDetail((prev) =>
+      prev && prev.request.attachmentCount !== newCount
+        ? { ...prev, request: { ...prev.request, attachmentCount: newCount } }
+        : prev
+    );
+  }, []);
+
+  const handleAttachmentMutated = useCallback(() => {
+    if (!selectedRequestId) return;
+    void refreshDetailSilently(selectedRequestId);
+    void refreshServiceDeskRequests();
+  }, [selectedRequestId, refreshDetailSilently, refreshServiceDeskRequests]);
 
   useEffect(() => {
     void loadAll(selectedRequestId);
@@ -428,7 +442,7 @@ export function MaintenanceRequestManagement() {
   const isClosedOrCancelled = req.status === 'CLOSED' || req.status === 'CANCELLED';
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       <button
         type="button"
         onClick={() => setManagementRoute('maintenance')}
@@ -439,18 +453,18 @@ export function MaintenanceRequestManagement() {
       </button>
 
       {actionError && (
-        <div className="p-3.5 rounded-xl bg-danger-surface text-danger text-xs font-semibold flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0" />
-          {actionError}
+        <div className="p-3.5 rounded-xl bg-danger-surface text-danger text-xs font-semibold flex items-start gap-2 min-w-0">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span className="min-w-0 break-words">{actionError}</span>
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start min-w-0">
         {/* Left column: Request Details, Updates & History */}
-        <div className="lg:col-span-7 space-y-5">
-          <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-4">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
+        <div className="lg:col-span-7 space-y-5 min-w-0">
+          <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-4 min-w-0">
+            <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-muted">
                   <span className="font-bold text-secondary tabular-nums">
                     <bdi dir="ltr">{req.requestCode}</bdi>
@@ -466,9 +480,9 @@ export function MaintenanceRequestManagement() {
                     )}
                   </span>
                   <span>·</span>
-                  <span>{req.authorName}</span>
+                  <span className="break-words">{req.authorName}</span>
                 </div>
-                <h1 className="text-lg font-bold text-primary mt-1">{req.title}</h1>
+                <h1 className="text-lg font-bold text-primary mt-1 break-words">{req.title}</h1>
               </div>
               <ServiceDeskStatusLabel status={req.status} />
             </div>
@@ -481,21 +495,21 @@ export function MaintenanceRequestManagement() {
               <span className="tabular-nums">{formatDateTime(req.createdAt)}</span>
             </div>
 
-            <p className="text-sm text-on-surface leading-relaxed whitespace-pre-line">
+            <p className="text-sm text-on-surface leading-relaxed whitespace-pre-line break-words">
               {req.description}
             </p>
 
             {req.locationDetail && (
-              <div className="text-xs text-on-surface-muted">
+              <div className="text-xs text-on-surface-muted break-words">
                 <span className="font-semibold text-primary">{t.serviceDesk.details.locationDetailLabel}: </span>
                 {req.locationDetail}
               </div>
             )}
 
             {req.isSensitive && (
-              <div className="p-3 rounded-xl bg-warning-surface/60 border border-warning-text/20 text-xs text-warning-text flex items-center gap-2">
-                <Lock className="w-4 h-4 shrink-0" />
-                <span>{t.serviceDesk.details.sensitiveProtectedNotice}</span>
+              <div className="p-3 rounded-xl bg-warning-surface/60 border border-warning-text/20 text-xs text-warning-text flex items-start gap-2 min-w-0">
+                <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="min-w-0 break-words">{t.serviceDesk.details.sensitiveProtectedNotice}</span>
               </div>
             )}
           </div>
@@ -508,24 +522,15 @@ export function MaintenanceRequestManagement() {
               req.permissions.canManageAttachments ??
                 (isManager || req.permissions.isAuthor || req.permissions.isAssignedStaff)
             )}
-            onCountChange={(newCount) => {
-              setDetail((prev) =>
-                prev
-                  ? { ...prev, request: { ...prev.request, attachmentCount: newCount } }
-                  : prev
-              );
-            }}
-            onMutated={() => {
-              void refreshDetailSilently(req.id);
-              void refreshServiceDeskRequests();
-            }}
+            onCountChange={handleAttachmentCountChange}
+            onMutated={handleAttachmentMutated}
           />
 
           {/* Official Updates Thread */}
-          <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-4">
+          <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-4 min-w-0">
             <div>
               <h2 className="text-sm font-bold text-primary flex items-center gap-2">
-                <MessageSquare className="w-4 h-4 text-accent" />
+                <MessageSquare className="w-4 h-4 text-accent shrink-0" />
                 {t.serviceDesk.details.updatesTitle}
               </h2>
             </div>
@@ -535,14 +540,14 @@ export function MaintenanceRequestManagement() {
                 <p className="text-xs text-on-surface-muted">{t.serviceDesk.details.noUpdates}</p>
               ) : (
                 detail.updates.map((u) => (
-                  <div key={u.id} className="p-3 rounded-xl bg-surface border border-outline text-xs space-y-1">
-                    <div className="flex justify-between gap-2 text-[11px] text-on-surface-muted">
-                      <span className="font-bold text-primary">
+                  <div key={u.id} className="p-3 rounded-xl bg-surface border border-outline text-xs space-y-1 min-w-0">
+                    <div className="flex flex-wrap justify-between gap-2 text-[11px] text-on-surface-muted">
+                      <span className="font-bold text-primary break-words">
                         {u.authorName} · {t.serviceDesk.updateTypes[u.updateType]}
                       </span>
-                      <span className="tabular-nums">{formatDateTime(u.createdAt)}</span>
+                      <span className="tabular-nums shrink-0">{formatDateTime(u.createdAt)}</span>
                     </div>
-                    <p className="text-on-surface whitespace-pre-line">{u.message}</p>
+                    <p className="text-on-surface whitespace-pre-line break-words">{u.message}</p>
                   </div>
                 ))
               )}
@@ -553,35 +558,35 @@ export function MaintenanceRequestManagement() {
                 {t.serviceDesk.details.closedThreadNotice}
               </div>
             ) : (
-              <form onSubmit={handlePostUpdate} className="space-y-2.5 pt-2 border-t border-outline">
-                <div>
+              <form onSubmit={handlePostUpdate} className="space-y-2.5 pt-2 border-t border-outline min-w-0">
+                <div className="min-w-0">
                   <label className="block text-[11px] font-semibold text-on-surface-muted mb-1">
                     {t.serviceDesk.management.postUpdateTypeLabel}
                   </label>
                   <select
                     value={updateType}
                     onChange={(e) => setUpdateType(e.target.value as ServiceDeskUpdateType)}
-                    className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+                    className="w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
                   >
                     <option value="work_progress">{t.serviceDesk.updateTypes.work_progress}</option>
                     <option value="comment">{t.serviceDesk.updateTypes.comment}</option>
                     <option value="resolution_note">{t.serviceDesk.updateTypes.resolution_note}</option>
                   </select>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2 min-w-0">
                   <input
                     type="text"
                     value={updateMsg}
                     onChange={(e) => setUpdateMsg(e.target.value)}
                     placeholder={t.serviceDesk.management.postUpdatePlaceholder}
-                    className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
+                    className="w-full min-w-0 sm:flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
                   />
                   <button
                     type="submit"
                     disabled={busy || !updateMsg.trim()}
-                    className="px-4 py-2 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="w-full sm:w-auto justify-center shrink-0 px-4 py-2 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Send className="w-3.5 h-3.5" />
+                    <Send className="w-3.5 h-3.5 shrink-0" />
                     {t.serviceDesk.management.postUpdateBtn}
                   </button>
                 </div>
@@ -590,9 +595,9 @@ export function MaintenanceRequestManagement() {
           </div>
 
           {/* Immutable Event History */}
-          <div className="bg-surface-card border border-outline rounded-2xl p-5">
+          <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 min-w-0">
             <h2 className="text-sm font-bold text-primary flex items-center gap-2 mb-3">
-              <Clock className="w-4 h-4 text-secondary" />
+              <Clock className="w-4 h-4 text-secondary shrink-0" />
               {t.serviceDesk.details.historyTitle}
             </h2>
             {detail.events.length === 0 ? (
@@ -602,13 +607,13 @@ export function MaintenanceRequestManagement() {
                 {detail.events.map((ev) => {
                   const detailVal = formatEventValue(ev);
                   return (
-                    <li key={ev.id} className="flex items-start gap-2.5 text-xs">
+                    <li key={ev.id} className="flex items-start gap-2.5 text-xs min-w-0">
                       <span className="mt-1.5 w-2 h-2 rounded-full bg-accent shrink-0" />
-                      <div>
+                      <div className="min-w-0">
                         <span className="font-semibold text-primary">
                           {t.serviceDesk.eventTypes[ev.eventType]}
                         </span>
-                        {detailVal && <span className="text-secondary ms-1.5">({detailVal})</span>}
+                        {detailVal && <span className="text-secondary ms-1.5 break-words">({detailVal})</span>}
                         <div className="text-[11px] text-on-surface-muted tabular-nums">
                           {ev.actorName ? `${ev.actorName} · ` : ''}
                           {formatDateTime(ev.createdAt)}
@@ -623,23 +628,23 @@ export function MaintenanceRequestManagement() {
         </div>
 
         {/* Right column: Role-gated controls */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="lg:col-span-5 space-y-5 min-w-0">
           {/* Workflow Status Transition */}
-          <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-3.5">
+          <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-3.5 min-w-0">
             <h2 className="text-sm font-bold text-primary flex items-center gap-2">
-              <Wrench className="w-4 h-4 text-secondary" />
+              <Wrench className="w-4 h-4 text-secondary shrink-0" />
               {t.serviceDesk.management.controlsTitle}
             </h2>
 
             {availableStatuses.length > 0 ? (
-              <div className="space-y-2.5">
+              <div className="space-y-2.5 min-w-0">
                 <label className="block text-[11px] font-semibold text-on-surface-muted">
                   {t.serviceDesk.management.statusLabel}
                 </label>
                 <select
                   value={nextStatus}
                   onChange={(e) => setNextStatus(e.target.value as ServiceDeskStatus)}
-                  className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+                  className="w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
                 >
                   {availableStatuses.map((s) => (
                     <option key={s} value={s}>
@@ -653,7 +658,7 @@ export function MaintenanceRequestManagement() {
                     value={resolutionSummary}
                     onChange={(e) => setResolutionSummary(e.target.value)}
                     placeholder={t.serviceDesk.management.resolutionPlaceholder}
-                    className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
+                    className="w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
                   />
                 )}
                 <button
@@ -671,15 +676,15 @@ export function MaintenanceRequestManagement() {
 
             {/* Manager-only Priority Control */}
             {isManager && (
-              <div className="pt-3 border-t border-outline space-y-2">
+              <div className="pt-3 border-t border-outline space-y-2 min-w-0">
                 <label className="block text-[11px] font-semibold text-on-surface-muted">
                   {t.serviceDesk.management.priorityLabel}
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2 min-w-0">
                   <select
                     value={nextPriority}
                     onChange={(e) => setNextPriority(e.target.value as ServiceDeskPriority)}
-                    className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+                    className="w-full min-w-0 sm:flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
                   >
                     {PRIORITIES.map((p) => (
                       <option key={p} value={p}>
@@ -691,7 +696,7 @@ export function MaintenanceRequestManagement() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handlePriorityUpdate()}
-                    className="px-3.5 py-2 rounded-xl bg-accent hover:bg-secondary disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                    className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-2 rounded-xl bg-accent hover:bg-secondary disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
                   >
                     {t.serviceDesk.management.updatePriorityBtn}
                   </button>
@@ -701,15 +706,15 @@ export function MaintenanceRequestManagement() {
 
             {/* Manager-only Staff Assignment */}
             {isManager && (
-              <div className="pt-3 border-t border-outline space-y-2">
+              <div className="pt-3 border-t border-outline space-y-2 min-w-0">
                 <label className="block text-[11px] font-semibold text-on-surface-muted">
                   {t.serviceDesk.management.assignmentTitle}
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2 min-w-0">
                   <select
                     value={nextAssigneeId}
                     onChange={(e) => setNextAssigneeId(e.target.value)}
-                    className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+                    className="w-full min-w-0 sm:flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
                   >
                     <option value="">{t.serviceDesk.management.unassignedOption}</option>
                     {staffList.map((s) => (
@@ -722,7 +727,7 @@ export function MaintenanceRequestManagement() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAssign()}
-                    className="px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface disabled:opacity-60 text-primary text-xs font-semibold cursor-pointer"
+                    className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface disabled:opacity-60 text-primary text-xs font-semibold cursor-pointer"
                   >
                     {t.serviceDesk.management.assignBtn}
                   </button>
@@ -733,9 +738,9 @@ export function MaintenanceRequestManagement() {
 
           {/* Manager-only Explicit Participants */}
           {isManager && (
-            <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-3">
+            <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-3 min-w-0">
               <h2 className="text-sm font-bold text-primary flex items-center gap-2">
-                <Users className="w-4 h-4 text-secondary" />
+                <Users className="w-4 h-4 text-secondary shrink-0" />
                 {t.serviceDesk.management.participantsTitle}
               </h2>
 
@@ -746,14 +751,14 @@ export function MaintenanceRequestManagement() {
                   {detail.participants.map((p) => (
                     <div
                       key={p.personId}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface border border-outline text-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface border border-outline text-xs min-w-0"
                     >
-                      <span className="font-semibold text-primary">{p.legalOriginalName}</span>
+                      <span className="font-semibold text-primary min-w-0 break-words">{p.legalOriginalName}</span>
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => void handleRemoveParticipant(p.personId)}
-                        className="text-danger hover:underline inline-flex items-center gap-1 font-semibold cursor-pointer"
+                        className="text-danger hover:underline inline-flex items-center gap-1 font-semibold cursor-pointer shrink-0"
                       >
                         <X className="w-3.5 h-3.5" />
                         {t.serviceDesk.management.removeParticipantBtn}
@@ -763,11 +768,11 @@ export function MaintenanceRequestManagement() {
                 </div>
               )}
 
-              <div className="flex gap-2 pt-2 border-t border-outline">
+              <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-outline min-w-0">
                 <select
                   value={participantPersonId}
                   onChange={(e) => setParticipantPersonId(e.target.value)}
-                  className="flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary"
+                  className="w-full min-w-0 max-w-full sm:flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary"
                 >
                   <option value="">{t.serviceDesk.management.selectPersonPlaceholder}</option>
                   {addablePeople.map((p) => (
@@ -780,7 +785,7 @@ export function MaintenanceRequestManagement() {
                   type="button"
                   disabled={busy || !participantPersonId}
                   onClick={() => void handleAddParticipant()}
-                  className="px-3.5 py-2 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-2 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   {t.serviceDesk.management.addParticipantBtn}
@@ -791,16 +796,16 @@ export function MaintenanceRequestManagement() {
 
           {/* Manager-only Operational Feed & Public Summary Controls */}
           {isManager && (
-            <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-3">
+            <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-3 min-w-0">
               <h2 className="text-sm font-bold text-primary flex items-center gap-2">
-                <Globe className="w-4 h-4 text-secondary" />
+                <Globe className="w-4 h-4 text-secondary shrink-0" />
                 {t.serviceDesk.management.visibilityTitle}
               </h2>
 
               {req.isSensitive ? (
-                <div className="p-3 rounded-xl bg-warning-surface/60 border border-warning-text/20 text-xs text-warning-text flex items-start gap-2">
+                <div className="p-3 rounded-xl bg-warning-surface/60 border border-warning-text/20 text-xs text-warning-text flex items-start gap-2 min-w-0">
                   <Lock className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{t.serviceDesk.management.sensitiveLockedReason}</span>
+                  <span className="min-w-0 break-words">{t.serviceDesk.management.sensitiveLockedReason}</span>
                 </div>
               ) : (
                 <>
@@ -830,8 +835,8 @@ export function MaintenanceRequestManagement() {
                   </div>
 
                   {visibilityScope === 'COMPLEX_OPERATIONAL_FEED' && (
-                    <div className="space-y-2 pt-1">
-                      <div className="flex items-center justify-between gap-2">
+                    <div className="space-y-2 pt-1 min-w-0">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <label className="text-[11px] font-semibold text-on-surface-muted">
                           {t.serviceDesk.management.publicSummaryLabel}
                         </label>
@@ -848,7 +853,7 @@ export function MaintenanceRequestManagement() {
                         value={publicSummary}
                         onChange={(e) => setPublicSummary(e.target.value)}
                         placeholder={t.serviceDesk.management.publicSummaryPlaceholder}
-                        className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
+                        className="w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
                       />
                     </div>
                   )}
@@ -868,10 +873,10 @@ export function MaintenanceRequestManagement() {
 
           {/* Manager-only Internal Management Notes */}
           {isManager && (
-            <div className="bg-surface-card border border-outline rounded-2xl p-5 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-3 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-primary flex items-center gap-2">
-                  <Lock className="w-4 h-4 text-warning-text" />
+                  <Lock className="w-4 h-4 text-warning-text shrink-0" />
                   {t.serviceDesk.management.internalNotesTitle}
                 </h2>
                 <span className="px-2 py-0.5 rounded bg-warning-surface text-warning-text text-[10px] font-bold">
@@ -884,24 +889,24 @@ export function MaintenanceRequestManagement() {
                   <p className="text-xs text-on-surface-muted">{t.serviceDesk.management.noInternalNotes}</p>
                 ) : (
                   internalNotes.map((n) => (
-                    <div key={n.id} className="p-3 rounded-xl bg-warning-surface/50 text-xs">
-                      <div className="flex justify-between text-[11px] text-on-surface-muted mb-1">
-                        <span className="font-bold text-primary">{n.authorName}</span>
-                        <span className="tabular-nums">{formatDateTime(n.createdAt)}</span>
+                    <div key={n.id} className="p-3 rounded-xl bg-warning-surface/50 text-xs min-w-0">
+                      <div className="flex flex-wrap justify-between gap-1 text-[11px] text-on-surface-muted mb-1">
+                        <span className="font-bold text-primary break-words">{n.authorName}</span>
+                        <span className="tabular-nums shrink-0">{formatDateTime(n.createdAt)}</span>
                       </div>
-                      <div className="text-primary whitespace-pre-line">{n.note}</div>
+                      <div className="text-primary whitespace-pre-line break-words">{n.note}</div>
                     </div>
                   ))
                 )}
               </div>
 
-              <form onSubmit={handleSaveInternalNote} className="space-y-2">
+              <form onSubmit={handleSaveInternalNote} className="space-y-2 min-w-0">
                 <textarea
                   rows={2}
                   value={noteText}
                   onChange={(e) => setNoteText(e.target.value)}
                   placeholder={t.serviceDesk.management.internalNotePlaceholder}
-                  className="w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
+                  className="w-full min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent"
                 />
                 <button
                   type="submit"

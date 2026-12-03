@@ -86,7 +86,7 @@ export function ApartmentDetails() {
       : apt.tenantName;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 min-w-0">
       <button
         type="button"
         onClick={() => setManagementRoute('apartments')}
@@ -97,9 +97,9 @@ export function ApartmentDetails() {
       </button>
 
       {/* Header & Financial Summary Strip */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
+          <div className="min-w-0">
             <div className="text-xs text-on-surface-muted tabular-nums">
               {format(t.management.aptDetails.metaLine, {
                 block: apt.block,
@@ -107,7 +107,7 @@ export function ApartmentDetails() {
                 layout: apt.layout,
               })}
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-primary mt-0.5 tabular-nums">
+            <h1 className="text-xl sm:text-2xl font-bold text-primary mt-0.5 tabular-nums break-words">
               {format(t.management.aptDetails.titleLine, { apt: apt.id, owner: apt.ownerName })}
             </h1>
             <p className="text-xs text-on-surface-muted mt-0.5">
@@ -117,7 +117,7 @@ export function ApartmentDetails() {
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
@@ -140,7 +140,7 @@ export function ApartmentDetails() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-outline">
+        <div className="grid grid-cols-1 min-[380px]:grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-outline min-w-0">
           <div>
             <div className="text-xs text-on-surface-muted">{t.management.aptDetails.tariffLabel}</div>
             <div className="text-base font-bold text-primary mt-0.5 tabular-nums">
@@ -283,7 +283,7 @@ export function ApartmentDetails() {
       )}
 
       {tab === 'people' && (
-        <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline">
+        <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline min-w-0">
           {aptPeople.length === 0 ? (
             <div className="p-5 text-xs text-on-surface-muted">
               {t.management.aptDetails.primaryOwnerFallback}{' '}
@@ -297,14 +297,14 @@ export function ApartmentDetails() {
                   ? format(t.domain.personRoleMultiOwner, { count: formatNumber(p.apartments.length) })
                   : tDomain('personRole', p.role);
               return (
-                <div key={p.id} className="p-4 flex items-center justify-between gap-3 text-xs">
-                  <div>
-                    <div className="font-bold text-primary text-sm">{p.fullName}</div>
-                    <div className="text-on-surface-muted mt-0.5">
+                <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs min-w-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-primary text-sm break-words">{p.fullName}</div>
+                    <div className="text-on-surface-muted mt-0.5 break-all">
                       {roleLabel} · <bdi dir="ltr">{p.phone}</bdi> · <bdi dir="ltr">{p.email}</bdi>
                     </div>
                   </div>
-                  <span className="font-semibold text-accent">{tDomain('personStatus', p.status)}</span>
+                  <span className="font-semibold text-accent shrink-0">{tDomain('personStatus', p.status)}</span>
                 </div>
               );
             })
@@ -313,7 +313,7 @@ export function ApartmentDetails() {
       )}
 
       {tab === 'requests' && (
-        <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline">
+        <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline min-w-0">
           {!hasServiceDeskAccess ? (
             <div className="p-6 text-center text-xs text-on-surface-muted">
               {t.serviceDesk.management.noDeskAccessBody}
@@ -331,13 +331,13 @@ export function ApartmentDetails() {
                   setSelectedRequestId(r.id);
                   setManagementRoute('maintenance-details');
                 }}
-                className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer"
+                className="w-full p-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-start hover:bg-surface/60 cursor-pointer min-w-0"
               >
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="text-xs font-mono text-on-surface-muted tabular-nums">
                     <bdi dir="ltr">{r.requestCode}</bdi> · {formatDateTime(r.createdAt)}
                   </div>
-                  <div className="text-sm font-bold text-primary mt-0.5">{r.title}</div>
+                  <div className="text-sm font-bold text-primary mt-0.5 break-words">{r.title}</div>
                 </div>
                 <ServiceDeskStatusLabel status={r.status} />
               </button>
@@ -347,18 +347,18 @@ export function ApartmentDetails() {
       )}
 
       {tab === 'docs' && (
-        <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline">
+        <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline min-w-0">
           {aptDocs.map((d) => {
             const dLoc = localizeDoc(d);
             return (
-              <div key={d.id} className="p-4 flex items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="font-bold text-primary">{dLoc.title}</div>
+              <div key={d.id} className="p-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs min-w-0">
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-primary break-words">{dLoc.title}</div>
                   <div className="text-on-surface-muted mt-0.5">
                     {dLoc.category} · {formatDate(d.date)} · {dLoc.visibility}
                   </div>
                 </div>
-                <span className="font-mono text-on-surface-muted">{d.format}</span>
+                <span className="font-mono text-on-surface-muted shrink-0">{d.format}</span>
               </div>
             );
           })}

@@ -16,9 +16,13 @@
     "worker:dev": "wrangler dev --local --port 8787",
     "bootstrap:manager": "tsx scripts/bootstrap-manager.ts",
     "bootstrap:dev-accounts": "tsx scripts/bootstrap-dev-accounts.ts",
+    "inspect:staging-accounts": "tsx scripts/bootstrap-dev-accounts.ts --inspect-staging",
+    "bootstrap:staging-accounts": "tsx scripts/bootstrap-dev-accounts.ts --apply-staging",
+    "verify:staging-accounts": "tsx scripts/verify-staging-accounts.ts",
     "test:stage2": "tsx scripts/test-stage2.ts",
     "test:stage3": "tsx scripts/test-stage3.ts",
     "test:stage4": "tsx scripts/test-stage4.ts",
+    "test:ui-stage4": "tsx scripts/test-stage4-ui-and-responsive.ts",
     "test:accounts-android": "tsx scripts/test-accounts-and-android.ts"
   },
   "dependencies": {
@@ -43,6 +47,7 @@
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
+    "playwright-core": "^1.65.2",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

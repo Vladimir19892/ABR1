@@ -45,27 +45,27 @@ export function ResidentDocuments() {
   const categories = ['Все', ...DOC_CATEGORIES] as const;
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold text-primary">{t.documents.title}</h1>
+    <div className="space-y-5 min-w-0">
+      <div className="min-w-0">
+        <h1 className="text-xl font-bold text-primary break-words">{t.documents.title}</h1>
         <p className="text-xs text-on-surface-muted mt-0.5">
           {format(t.documents.subtitle, { apt: apt.id })}
         </p>
       </div>
 
-      <div className="bg-surface-card border border-outline rounded-2xl p-4 space-y-3">
-        <div className="relative">
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 space-y-3 min-w-0">
+        <div className="relative min-w-0">
           <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.documents.searchPlaceholder}
-            className="w-full ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
+            className="w-full min-w-0 ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           {categories.map((cat) => (
             <button
               key={cat}
@@ -83,7 +83,7 @@ export function ResidentDocuments() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 min-w-0">
         {authorizedDocs.length === 0 ? (
           <div className="md:col-span-2 bg-surface-card border border-outline rounded-2xl p-8 text-center text-sm text-on-surface-muted">
             {t.documents.empty}
@@ -99,28 +99,28 @@ export function ResidentDocuments() {
                   setSelectedDocumentId(doc.id);
                   setResidentRoute('document-details');
                 }}
-                className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-5 text-start transition-colors flex flex-col justify-between gap-4 cursor-pointer"
+                className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 sm:p-5 text-start transition-colors flex flex-col justify-between gap-4 cursor-pointer min-w-0"
               >
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums">
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-secondary">
-                      <FileText className="w-3.5 h-3.5 text-accent" />
-                      {loc.category} · {loc.visibility}
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums min-w-0">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-secondary min-w-0 break-words">
+                      <FileText className="w-3.5 h-3.5 text-accent shrink-0" />
+                      <span>{loc.category} · {loc.visibility}</span>
                     </span>
-                    <span>{formatDate(doc.date)}</span>
+                    <span className="shrink-0">{formatDate(doc.date)}</span>
                   </div>
-                  <h2 className="text-sm sm:text-base font-bold text-primary mt-2">{loc.title}</h2>
-                  <p className="text-xs text-on-surface-muted mt-1.5 line-clamp-2 leading-relaxed">
+                  <h2 className="text-sm sm:text-base font-bold text-primary mt-2 break-words">{loc.title}</h2>
+                  <p className="text-xs text-on-surface-muted mt-1.5 line-clamp-2 leading-relaxed break-words">
                     {loc.summary}
                   </p>
                 </div>
-                <div className="flex items-center justify-between text-xs pt-3 border-t border-outline">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-3 border-t border-outline min-w-0">
                   <span className="font-mono text-on-surface-muted">
                     <bdi dir="ltr">
                       {doc.format} · {doc.size}
                     </bdi>
                   </span>
-                  <span className="inline-flex items-center gap-1 font-semibold text-secondary">
+                  <span className="inline-flex items-center gap-1 font-semibold text-secondary shrink-0">
                     {t.documents.openLabel}
                     <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
                   </span>

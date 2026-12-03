@@ -19,7 +19,7 @@ export function AnnouncementDetails() {
   const annLoc = localizeAnn(ann);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-5">
+    <div className="max-w-2xl mx-auto space-y-5 min-w-0">
       <button
         type="button"
         onClick={() => setResidentRoute('announcements')}
@@ -29,7 +29,7 @@ export function AnnouncementDetails() {
         {t.announcements.backToList}
       </button>
 
-      <article className="bg-surface-card border border-outline rounded-2xl p-6 space-y-5">
+      <article className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-6 space-y-5 min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums">
           <span className="font-semibold text-secondary">
             {annLoc.category} · {annLoc.audience}
@@ -37,35 +37,35 @@ export function AnnouncementDetails() {
           <span>{formatDate(ann.date)}</span>
         </div>
 
-        <h1 className="text-xl sm:text-2xl font-bold text-primary leading-snug">{annLoc.title}</h1>
+        <h1 className="text-xl sm:text-2xl font-bold text-primary leading-snug break-words">{annLoc.title}</h1>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-surface border border-outline text-xs">
-          <div className="flex items-center gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-surface border border-outline text-xs min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <User className="w-4 h-4 text-secondary shrink-0" />
-            <div>
+            <div className="min-w-0">
               <div className="text-on-surface-muted">{t.announcements.responsibleLabel}</div>
-              <div className="font-semibold text-primary">{annLoc.responsible}</div>
+              <div className="font-semibold text-primary break-words">{annLoc.responsible}</div>
             </div>
           </div>
           {annLoc.workWindow && (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               <Calendar className="w-4 h-4 text-accent shrink-0" />
-              <div>
+              <div className="min-w-0">
                 <div className="text-on-surface-muted">{t.announcements.workWindowLabel}</div>
-                <div className="font-semibold text-primary tabular-nums">{annLoc.workWindow}</div>
+                <div className="font-semibold text-primary tabular-nums break-words">{annLoc.workWindow}</div>
               </div>
             </div>
           )}
         </div>
 
-        <div className="text-sm text-on-surface leading-relaxed whitespace-pre-line">
+        <div className="text-sm text-on-surface leading-relaxed whitespace-pre-line break-words">
           {annLoc.body}
         </div>
 
         {annLoc.attachmentName && (
-          <div className="p-3.5 rounded-xl bg-surface border border-outline flex items-center justify-between gap-3">
-            <div>
-              <div className="text-xs font-bold text-primary">
+          <div className="p-3.5 rounded-xl bg-surface border border-outline flex flex-wrap items-center justify-between gap-3 min-w-0">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-bold text-primary break-all">
                 <bdi dir="ltr">{annLoc.attachmentName}</bdi>
               </div>
               <div className="text-[11px] text-on-surface-muted">
@@ -77,7 +77,7 @@ export function AnnouncementDetails() {
               onClick={() =>
                 showToast(format(t.announcements.toastFileDownloaded, { name: annLoc.attachmentName ?? '' }))
               }
-              className="px-3 py-1.5 rounded-lg border border-outline bg-surface-card hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border border-outline bg-surface-card hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               {t.announcements.downloadBtn}
@@ -85,7 +85,7 @@ export function AnnouncementDetails() {
           </div>
         )}
 
-        <div className="pt-4 border-t border-outline flex items-center justify-between gap-3">
+        <div className="pt-4 border-t border-outline flex flex-wrap items-center justify-between gap-3">
           {ann.readByResident ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-success">
               <CheckCircle2 className="w-4 h-4" />

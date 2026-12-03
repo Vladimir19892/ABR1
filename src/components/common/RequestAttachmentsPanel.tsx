@@ -148,6 +148,20 @@ export function RequestAttachmentsPanel({
   const [deleting, setDeleting] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mountedRef = useRef<boolean>(true);
+  const requestSeqRef = useRef<number>(0);
+
+  const onCountChangeRef = useRef(onCountChange);
+  onCountChangeRef.current = onCountChange;
+
+  const onMutatedRef = useRef(onMutated);
+  onMutatedRef.current = onMutated;
+
+  const handleUnauthorizedRef = useRef(handleApiUnauthorized);
+  handleUnauthorizedRef.current = handleApiUnauthorized;
+
+  const tRef = useRef(t);
+  tRef.current = t;
 
   const isFinalized = requestStatus === 'CLOSED' || requestStatus === 'CANCELLED';
   const canUpload = canManageAttachments && !isFinalized;
@@ -167,7 +181,9 @@ export function RequestAttachmentsPanel({
   }, []);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       for (const url of Object.values(thumbsRef.current)) {
         URL.revokeObjectURL(url);
       }
@@ -184,26 +200,46 @@ export function RequestAttachmentsPanel({
   }, [previewModal]);
 
   const loadAttachments = useCallback(async () => {
-    if (!requestId) return;
-    setLoading(true);
-    setLoadError('');
-    const res = await listRequestAttachments(requestId);
-    if (!res.ok) {
-      if (res.status === 401) {
+    if (!requestId) {
+      if (mountedRef.current) {
+        setAttachments([]);
+        setLoadError('');
         setLoading(false);
-        handleApiUnauthorized();
-        return;
       }
-      setLoadError(mapAttachmentErrorCode(res.code, t) || t.serviceDesk.attachments.loadError);
-      setLoading(false);
       return;
     }
 
-    setAttachments(res.data.attachments);
-    setMaxAttachments(res.data.maxAttachments || MAX_CLIENT_ATTACHMENTS);
-    onCountChange?.(res.data.attachmentCount);
-    setLoading(false);
-  }, [requestId, handleApiUnauthorized, onCountChange, t]);
+    const seq = ++requestSeqRef.current;
+    setLoading(true);
+    setLoadError('');
+
+    try {
+      const res = await listRequestAttachments(requestId);
+      if (!mountedRef.current || seq !== requestSeqRef.current) return;
+
+      if (!res.ok) {
+        if (res.status === 401) {
+          setLoading(false);
+          handleUnauthorizedRef.current();
+          return;
+        }
+        const dict = tRef.current;
+        setLoadError(mapAttachmentErrorCode(res.code, dict) || dict.serviceDesk.attachments.loadError);
+        return;
+      }
+
+      setAttachments(res.data.attachments);
+      setMaxAttachments(res.data.maxAttachments || MAX_CLIENT_ATTACHMENTS);
+      onCountChangeRef.current?.(res.data.attachmentCount);
+    } catch {
+      if (!mountedRef.current || seq !== requestSeqRef.current) return;
+      setLoadError(tRef.current.serviceDesk.attachments.loadError);
+    } finally {
+      if (mountedRef.current && seq === requestSeqRef.current) {
+        setLoading(false);
+      }
+    }
+  }, [requestId]);
 
   useEffect(() => {
     void loadAttachments();
@@ -272,7 +308,7 @@ export function RequestAttachmentsPanel({
     setUploadQueue((prev) => prev.filter((q) => q.localId !== localId));
     showToast(t.serviceDesk.toasts.attachmentUploaded);
     await loadAttachments();
-    onMutated?.();
+    onMutatedRef.current?.();
   };
 
   const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -391,18 +427,18 @@ export function RequestAttachmentsPanel({
     setDeleteTarget(null);
     showToast(t.serviceDesk.toasts.attachmentDeleted);
     await loadAttachments();
-    onMutated?.();
+    onMutatedRef.current?.();
   };
 
   const isUploadingAny = uploadQueue.some((q) => q.status === 'uploading');
   const limitReached = attachments.length >= maxAttachments;
 
   return (
-    <section className="bg-surface-card border border-outline rounded-2xl p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold text-primary flex items-center gap-2">
-            <Paperclip className="w-4 h-4 text-secondary" />
+    <section className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-4 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 min-w-0">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-primary flex flex-wrap items-center gap-2">
+            <Paperclip className="w-4 h-4 text-secondary shrink-0" />
             <span>{t.serviceDesk.attachments.title}</span>
             <span className="px-2 py-0.5 rounded-md bg-surface border border-outline text-[11px] font-semibold text-on-surface-muted tabular-nums">
               {format(t.serviceDesk.attachments.countLabel, {
@@ -411,13 +447,13 @@ export function RequestAttachmentsPanel({
               })}
             </span>
           </h2>
-          <p className="text-[11px] text-on-surface-muted mt-0.5">
+          <p className="text-[11px] text-on-surface-muted mt-0.5 break-words">
             {t.serviceDesk.attachments.limitsHint}
           </p>
         </div>
 
         {canUpload && (
-          <div>
+          <div className="shrink-0">
             <input
               ref={fileInputRef}
               type="file"
@@ -446,9 +482,9 @@ export function RequestAttachmentsPanel({
       </div>
 
       {/* Private storage / status notices */}
-      <div className="p-2.5 rounded-xl bg-surface border border-outline text-[11px] text-on-surface-muted flex items-center gap-2">
-        <Lock className="w-3.5 h-3.5 text-secondary shrink-0" />
-        <span>
+      <div className="p-2.5 rounded-xl bg-surface border border-outline text-[11px] text-on-surface-muted flex items-start gap-2 min-w-0">
+        <Lock className="w-3.5 h-3.5 text-secondary shrink-0 mt-0.5" />
+        <span className="min-w-0 break-words">
           {isFinalized
             ? t.serviceDesk.attachments.finalizedNotice
             : !canManageAttachments
@@ -458,15 +494,15 @@ export function RequestAttachmentsPanel({
       </div>
 
       {actionError && (
-        <div className="p-3 rounded-xl bg-danger-surface text-danger text-xs font-medium flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{actionError}</span>
+        <div className="p-3 rounded-xl bg-danger-surface text-danger text-xs font-medium flex items-start justify-between gap-2 min-w-0">
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="min-w-0 break-words">{actionError}</span>
           </div>
           <button
             type="button"
             onClick={() => setActionError('')}
-            className="text-danger hover:opacity-75 cursor-pointer"
+            className="text-danger hover:opacity-75 cursor-pointer shrink-0"
             aria-label={t.serviceDesk.attachments.closePreviewBtn}
           >
             <X className="w-3.5 h-3.5" />
@@ -480,10 +516,10 @@ export function RequestAttachmentsPanel({
           {uploadQueue.map((item) => (
             <div
               key={item.localId}
-              className="p-3 rounded-xl border border-outline bg-surface text-xs space-y-1.5"
+              className="p-3 rounded-xl border border-outline bg-surface text-xs space-y-1.5 min-w-0"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-primary truncate">
+              <div className="flex items-center justify-between gap-2 min-w-0">
+                <span className="font-semibold text-primary truncate min-w-0">
                   <bdi dir="ltr">{item.file.name}</bdi>
                 </span>
                 <span className="text-[11px] text-on-surface-muted tabular-nums shrink-0">
@@ -500,8 +536,8 @@ export function RequestAttachmentsPanel({
                   />
                 </div>
               ) : (
-                <div className="flex items-center justify-between gap-2 text-[11px] text-danger">
-                  <span>{item.errorMessage ?? t.serviceDesk.attachments.errors.generic}</span>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-danger min-w-0">
+                  <span className="min-w-0 break-words">{item.errorMessage ?? t.serviceDesk.attachments.errors.generic}</span>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
@@ -530,17 +566,25 @@ export function RequestAttachmentsPanel({
 
       {/* Attachments List */}
       {loading ? (
-        <div className="py-6 text-center text-xs text-on-surface-muted">
-          {t.serviceDesk.attachments.loading}
+        <div className="py-6 text-center text-xs text-on-surface-muted inline-flex w-full items-center justify-center gap-2">
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-secondary" />
+          <span>{t.serviceDesk.attachments.loading}</span>
         </div>
       ) : loadError ? (
-        <div className="p-3 rounded-xl bg-danger-surface text-danger text-xs flex items-center justify-between gap-2">
-          <span>{loadError}</span>
+        <div
+          role="alert"
+          className="p-3 rounded-xl bg-danger-surface text-danger text-xs flex flex-wrap items-center justify-between gap-2 min-w-0"
+        >
+          <span className="min-w-0 break-words flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{loadError}</span>
+          </span>
           <button
             type="button"
             onClick={() => void loadAttachments()}
-            className="font-semibold underline cursor-pointer"
+            className="px-3 py-1.5 rounded-lg bg-surface-card border border-danger/30 text-danger font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 hover:bg-danger/10 transition-colors"
           >
+            <RefreshCw className="w-3.5 h-3.5" />
             {t.serviceDesk.attachments.retryBtn}
           </button>
         </div>
@@ -549,14 +593,14 @@ export function RequestAttachmentsPanel({
           {t.serviceDesk.attachments.empty}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
           {attachments.map((att) => {
             const isImage = att.attachmentType === 'image';
             const thumbUrl = thumbs[att.id];
             return (
               <div
                 key={att.id}
-                className="rounded-xl border border-outline bg-surface p-3 flex flex-col justify-between gap-3"
+                className="rounded-xl border border-outline bg-surface p-3 flex flex-col justify-between gap-3 min-w-0"
               >
                 <div className="flex items-start gap-3 min-w-0">
                   {isImage ? (
@@ -652,12 +696,12 @@ export function RequestAttachmentsPanel({
             if (e.target === e.currentTarget) setPreviewModal(null);
           }}
         >
-          <div className="bg-surface-card border border-outline rounded-2xl max-w-4xl w-full p-4 sm:p-5 shadow-2xl space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="text-sm font-bold text-primary truncate">
+          <div className="bg-surface-card border border-outline rounded-2xl max-w-4xl w-full p-4 sm:p-5 shadow-2xl space-y-3 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+              <div className="text-sm font-bold text-primary truncate min-w-0 flex-1">
                 <bdi dir="ltr">{previewModal.attachment.originalFilename}</bdi>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => void handleDownload(previewModal.attachment)}
@@ -704,11 +748,11 @@ export function RequestAttachmentsPanel({
             if (e.target === e.currentTarget && !deleting) setDeleteTarget(null);
           }}
         >
-          <div className="bg-surface-card border border-outline rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-xl space-y-4">
-            <h3 className="text-base font-bold text-primary">
+          <div className="bg-surface-card border border-outline rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-xl space-y-4 min-w-0">
+            <h3 className="text-base font-bold text-primary break-words">
               {t.serviceDesk.attachments.confirmDeleteTitle}
             </h3>
-            <p className="text-xs text-on-surface-muted leading-relaxed">
+            <p className="text-xs text-on-surface-muted leading-relaxed break-words">
               {format(t.serviceDesk.attachments.confirmDeleteBody, {
                 name: deleteTarget.originalFilename,
               })}

@@ -23,10 +23,10 @@ export function DocumentCenter() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-bold text-primary">{t.management.documentCenter.title}</h1>
+    <div className="space-y-5 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold text-primary break-words">{t.management.documentCenter.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">
             {t.management.documentCenter.subtitle}
           </p>
@@ -34,15 +34,15 @@ export function DocumentCenter() {
         <button
           type="button"
           onClick={() => setUploadOpen(true)}
-          className="self-start px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+          className="self-start px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
         >
           <Plus className="w-4 h-4" aria-hidden="true" />
           {t.management.documentCenter.uploadBtn}
         </button>
       </div>
 
-      <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden">
-        <div className="overflow-x-auto">
+      <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden min-w-0">
+        <div className="overflow-x-auto max-w-full">
           <table className="w-full text-xs">
             <thead>
               <tr className="bg-surface text-on-surface-muted border-b border-outline">
@@ -109,15 +109,15 @@ export function DocumentCenter() {
               className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-on-surface mb-1">
                 {t.management.documentCenter.categoryLabel}
               </label>
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                className="w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
               >
                 <option value="Правила">{tDomain('documentCategory', 'Правила')}</option>
                 <option value="Протоколы">{tDomain('documentCategory', 'Протоколы')}</option>
@@ -127,14 +127,14 @@ export function DocumentCenter() {
                 <option value="Бланки">{tDomain('documentCategory', 'Бланки')}</option>
               </select>
             </div>
-            <div>
+            <div className="min-w-0">
               <label className="block text-xs font-semibold text-on-surface mb-1">
                 {t.management.documentCenter.accessLabel}
               </label>
               <select
                 value={visibility}
                 onChange={(e) => setVisibility(e.target.value as ComplexDocument['visibility'])}
-                className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                className="w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
               >
                 <option value="Только УК">{tDomain('documentVisibility', 'Только УК')}</option>
                 <option value="Все жильцы">{tDomain('documentVisibility', 'Все жильцы')}</option>

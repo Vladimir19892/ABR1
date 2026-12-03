@@ -27,7 +27,7 @@ export function TransactionDetails() {
   const txLoc = localizeTx(tx);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-5">
+    <div className="max-w-2xl mx-auto space-y-5 min-w-0">
       <button
         type="button"
         onClick={() => setResidentRoute('payments')}
@@ -37,16 +37,16 @@ export function TransactionDetails() {
         {t.transactionDetails.backToPayments}
       </button>
 
-      <div className="bg-surface-card border border-outline rounded-2xl p-6 space-y-5">
-        <div className="flex items-start justify-between gap-4 pb-5 border-b border-outline">
-          <div>
-            <div className="text-xs font-mono text-on-surface-muted tabular-nums">
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-4 pb-5 border-b border-outline min-w-0">
+          <div className="min-w-0">
+            <div className="text-xs font-mono text-on-surface-muted tabular-nums break-all">
               <bdi dir="ltr">{tx.id}</bdi>
             </div>
-            <h1 className="text-xl font-bold text-primary mt-1">{txLoc.title}</h1>
-            <p className="text-xs text-on-surface-muted mt-1">{txLoc.description}</p>
+            <h1 className="text-xl font-bold text-primary mt-1 break-words">{txLoc.title}</h1>
+            <p className="text-xs text-on-surface-muted mt-1 break-words">{txLoc.description}</p>
           </div>
-          <div className="text-end shrink-0">
+          <div className="sm:text-end shrink-0">
             <div className={`text-2xl font-bold tabular-nums ${isPayment ? 'text-success' : 'text-primary'}`}>
               <bdi dir="ltr">
                 {formatMoney(isPayment ? tx.amount : -tx.amount, { signed: true })}
