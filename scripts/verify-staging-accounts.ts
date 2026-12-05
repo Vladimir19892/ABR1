@@ -1,9 +1,8 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const DEFAULT_STAGING_URL = 'https://abr1-portal-staging.bobgameak.workers.dev';
-const MASTER_EMAIL = 'bobgameak@gmail.com';
-const RESIDENT_EMAIL = 'volodya.litvinov.89@bk.ru';
+const STAGING_ENV_HELP =
+  'Set ABR1_STAGING_API_URL, ABR1_STAGING_MASTER_EMAIL, and ABR1_STAGING_RESIDENT_EMAIL (or pass --url, --master-email, --resident-email).';
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) {
@@ -107,10 +106,15 @@ async function apiJson<T = unknown>(
 
 export async function verifyStagingAccountsAgainstUrl(params: {
   baseUrl: string;
+  masterEmail: string;
+  residentEmail: string;
   masterPassword: string;
   residentPassword: string;
 }): Promise<void> {
   const baseUrl = params.baseUrl.replace(/\/+$/, '');
+  const masterEmail = params.masterEmail.trim().toLowerCase();
+  const residentEmail = params.residentEmail.trim().toLowerCase();
+  assert(masterEmail && residentEmail && masterEmail !== residentEmail, 'Distinct masterEmail and residentEmail are required.');
   if (baseUrl.toLowerCase().includes('production') || baseUrl.toLowerCase().includes('prod.')) {
     throw new Error('SECURITY BLOCK: Refusing to run test verification against a Production URL.');
   }
@@ -146,16 +150,16 @@ export async function verifyStagingAccountsAgainstUrl(params: {
   );
   console.log('2. Staging Android CORS preflight PASSED (204).');
 
-  // 2. Emergency endpoint disabled
+  // 2. Temporary emergency endpoint removed
   const emergency = await apiJson(baseUrl, '/api/v1/auth/dev-master-emergency', {
     method: 'POST',
-    body: { identifier: MASTER_EMAIL, emergencyKey: 'disabled-on-staging-check' },
+    body: { identifier: masterEmail, emergencyKey: 'disabled-on-staging-check' },
   });
   assert(
-    emergency.status === 404 && emergency.json.error?.code === 'ENDPOINT_DISABLED',
-    `Emergency endpoint must return 404 ENDPOINT_DISABLED on Staging, got ${emergency.status}`
+    emergency.status === 404 && emergency.json.error?.code === 'API_ROUTE_NOT_FOUND',
+    `Removed emergency endpoint must return 404 API_ROUTE_NOT_FOUND on Staging, got ${emergency.status} ${emergency.json.error?.code}`
   );
-  console.log('3. Staging dev-master-emergency disabled PASSED (404 ENDPOINT_DISABLED).');
+  console.log('3. Staging removed dev-master-emergency check PASSED (404 API_ROUTE_NOT_FOUND).');
 
   // 3. Master login, session, MANAGER role, management access, Bearer + CSRF logout
   const masterLogin = await apiJson<{
@@ -166,7 +170,7 @@ export async function verifyStagingAccountsAgainstUrl(params: {
   }>(baseUrl, '/api/v1/auth/login', {
     method: 'POST',
     extraHeaders: { 'X-Client-Platform': 'android-apk' },
-    body: { identifier: MASTER_EMAIL, password: params.masterPassword, rememberMe: false },
+    body: { identifier: masterEmail, password: params.masterPassword, rememberMe: false },
   });
   assert(
     masterLogin.status === 200 &&
@@ -242,7 +246,7 @@ export async function verifyStagingAccountsAgainstUrl(params: {
   }>(baseUrl, '/api/v1/auth/login', {
     method: 'POST',
     extraHeaders: { 'X-Client-Platform': 'android-apk' },
-    body: { identifier: RESIDENT_EMAIL, password: params.residentPassword, rememberMe: false },
+    body: { identifier: residentEmail, password: params.residentPassword, rememberMe: false },
   });
   assert(
     resLogin.status === 200 &&
@@ -333,14 +337,35 @@ export async function verifyStagingAccountsAgainstUrl(params: {
   console.log('ALL STAGING ACCOUNT & SECURITY VERIFICATIONS PASSED.');
 }
 
+function parseCliFlag(name: string): string {
+  const argv = process.argv.slice(2);
+  for (let i = 0; i < argv.length; i += 1) {
+    const token = argv[i];
+    if (token === `--${name}` && argv[i + 1] && !argv[i + 1].startsWith('--')) {
+      return argv[i + 1].trim();
+    }
+    if (token.startsWith(`--${name}=`)) {
+      return token.slice(name.length + 3).trim();
+    }
+  }
+  return '';
+}
+
 async function main() {
-  const baseUrl = process.env.ABR1_STAGING_API_URL || DEFAULT_STAGING_URL;
+  const baseUrl = parseCliFlag('url') || process.env.ABR1_STAGING_API_URL || '';
+  const masterEmail = parseCliFlag('master-email') || process.env.ABR1_STAGING_MASTER_EMAIL || '';
+  const residentEmail = parseCliFlag('resident-email') || process.env.ABR1_STAGING_RESIDENT_EMAIL || '';
+
+  if (!baseUrl || !masterEmail || !residentEmail) {
+    throw new Error(`Missing Staging target details. ${STAGING_ENV_HELP}`);
+  }
+
   const masterPassword =
     process.env.ABR1_STAGING_MASTER_PASSWORD ||
-    (process.stdin.isTTY ? await promptHidden(`Enter Staging Master password (${MASTER_EMAIL}): `) : '');
+    (process.stdin.isTTY ? await promptHidden('Enter Staging Master password: ') : '');
   const residentPassword =
     process.env.ABR1_STAGING_RESIDENT_PASSWORD ||
-    (process.stdin.isTTY ? await promptHidden(`Enter Staging Resident A-20 password (${RESIDENT_EMAIL}): `) : '');
+    (process.stdin.isTTY ? await promptHidden('Enter Staging Resident A-20 password: ') : '');
 
   if (!masterPassword || !residentPassword) {
     throw new Error(
@@ -350,6 +375,8 @@ async function main() {
 
   await verifyStagingAccountsAgainstUrl({
     baseUrl,
+    masterEmail,
+    residentEmail,
     masterPassword,
     residentPassword,
   });

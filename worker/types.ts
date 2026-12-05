@@ -30,8 +30,6 @@ export interface Env {
   DEFAULT_TIMEZONE: string;
   SUPPORTED_LANGUAGES: string;
   ALLOWED_ORIGINS?: string;
-  // TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE
-  DEV_MASTER_EMERGENCY_KEY?: string;
 }
 
 export interface ApiMeta {

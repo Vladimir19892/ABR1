@@ -1,3 +1,4 @@
+import type { D1PreparedStatement } from '@cloudflare/workers-types';
 import type { Env } from '../types';
 
 export interface AuditInput {
@@ -7,6 +8,12 @@ export interface AuditInput {
   targetId: string;
   metadata?: Record<string, unknown>;
   requestId: string;
+  createdAt?: string;
+}
+
+export interface AuditGuardCondition {
+  conditionSql: string;
+  bindings: unknown[];
 }
 
 const REDACTED_KEYS = new Set([
@@ -34,24 +41,47 @@ function sanitizeMetadata(input?: Record<string, unknown>): Record<string, unkno
   return clean;
 }
 
-export async function writeAuditLog(env: Env, entry: AuditInput): Promise<void> {
+export function prepareAuditLogStatement(
+  env: Env,
+  entry: AuditInput,
+  guard?: AuditGuardCondition
+): D1PreparedStatement {
   const id = crypto.randomUUID();
-  const now = new Date().toISOString();
+  const now = entry.createdAt ?? new Date().toISOString();
   const safeMeta = JSON.stringify(sanitizeMetadata(entry.metadata));
 
-  await env.DB.prepare(
-    `INSERT INTO audit_log (id, actor_person_id, action, target_kind, target_id, metadata_json, request_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  )
-    .bind(
+  if (guard) {
+    return env.DB.prepare(
+      `INSERT INTO audit_log (id, actor_person_id, action, target_kind, target_id, metadata_json, request_id, created_at)
+       VALUES (?, ?, ?, ?, CASE WHEN (${guard.conditionSql}) THEN ? ELSE NULL END, ?, ?, ?)`
+    ).bind(
       id,
       entry.actorPersonId,
       entry.action,
       entry.targetKind,
+      ...guard.bindings,
       entry.targetId,
       safeMeta,
       entry.requestId,
       now
-    )
-    .run();
+    );
+  }
+
+  return env.DB.prepare(
+    `INSERT INTO audit_log (id, actor_person_id, action, target_kind, target_id, metadata_json, request_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(
+    id,
+    entry.actorPersonId,
+    entry.action,
+    entry.targetKind,
+    entry.targetId,
+    safeMeta,
+    entry.requestId,
+    now
+  );
+}
+
+export async function writeAuditLog(env: Env, entry: AuditInput): Promise<void> {
+  await prepareAuditLogStatement(env, entry).run();
 }

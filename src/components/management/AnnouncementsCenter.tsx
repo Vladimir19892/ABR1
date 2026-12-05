@@ -33,7 +33,7 @@ export function AnnouncementsCenter() {
   return (
     <div className="space-y-6 min-w-0">
       <div className="min-w-0">
-        <h1 className="text-xl font-bold text-primary break-words">{t.management.announcementsCenter.title}</h1>
+        <h1 className="abr1-page-title font-bold text-primary break-words">{t.management.announcementsCenter.title}</h1>
         <p className="text-xs text-on-surface-muted mt-0.5">
           {t.management.announcementsCenter.subtitle}
         </p>
@@ -101,12 +101,12 @@ export function AnnouncementsCenter() {
             />
           </div>
 
-          <label className="flex items-center gap-2 text-xs font-semibold text-primary cursor-pointer">
+          <label className="flex items-center gap-2 text-xs font-semibold text-primary cursor-pointer min-h-[44px]">
             <input
               type="checkbox"
               checked={important}
               onChange={(e) => setImportant(e.target.checked)}
-              className="rounded border-outline text-accent shrink-0"
+              className="w-4 h-4 rounded border-outline text-accent shrink-0"
             />
             <span>{t.management.announcementsCenter.importantLabel}</span>
           </label>
@@ -115,7 +115,7 @@ export function AnnouncementsCenter() {
             <button
               type="button"
               onClick={() => handleAction('Опубликовано')}
-              className="px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer abr1-touch-chip"
             >
               <Send className="w-3.5 h-3.5 rtl:scale-x-[-1]" aria-hidden="true" />
               {t.management.announcementsCenter.publishNowBtn}
@@ -123,14 +123,14 @@ export function AnnouncementsCenter() {
             <button
               type="button"
               onClick={() => handleAction('Черновик')}
-              className="px-4 py-2.5 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary cursor-pointer"
+              className="px-4 py-2.5 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary cursor-pointer abr1-touch-chip"
             >
               {t.management.announcementsCenter.draftBtn}
             </button>
             <button
               type="button"
               onClick={() => handleAction('Запланировано')}
-              className="px-4 py-2.5 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary cursor-pointer"
+              className="px-4 py-2.5 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary cursor-pointer abr1-touch-chip"
             >
               {t.management.announcementsCenter.scheduleBtn}
             </button>

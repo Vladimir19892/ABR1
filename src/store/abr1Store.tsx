@@ -146,6 +146,10 @@ interface Abr1ContextValue extends PersistedState {
   activeApartmentId: string;
   selectedTransactionId: string;
   setSelectedTransactionId: (id: string) => void;
+  selectedTransactionKind: 'charge' | 'payment' | 'expense';
+  setSelectedTransactionKind: (kind: 'charge' | 'payment' | 'expense') => void;
+  financeVersion: number;
+  bumpFinanceVersion: () => void;
   selectedRequestId: string;
   setSelectedRequestId: (id: string) => void;
   selectedAnnouncementId: string;
@@ -231,6 +235,7 @@ interface Abr1ContextValue extends PersistedState {
   addPerson: (payload: { fullName: string; role: 'owner' | 'tenant'; apartmentId: string; phone?: string; email?: string }) => void;
   togglePersonAccess: (personId: string) => void;
   updateApartmentOccupancy: (apartmentId: string, occupancy: OccupancyStatus) => void;
+  syncComplexSettings: (nextSettings: ComplexSettings) => void;
   updateComplexSettings: (updates: Partial<ComplexSettings>) => void;
   resetDemoData: () => void;
 }
@@ -283,6 +288,11 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
   );
 
   const [selectedTransactionId, setSelectedTransactionId] = useState<string>('TRX-2026-1105-A8');
+  const [selectedTransactionKind, setSelectedTransactionKind] = useState<'charge' | 'payment' | 'expense'>('payment');
+  const [financeVersion, setFinanceVersion] = useState<number>(0);
+  const bumpFinanceVersion = useCallback(() => {
+    setFinanceVersion((v) => v + 1);
+  }, []);
   const [selectedRequestId, setSelectedRequestId] = useState<string>('');
   const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<string>('ANN-1');
   const [selectedDocumentId, setSelectedDocumentId] = useState<string>('DOC-1');
@@ -1079,6 +1089,13 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
     showToast(interpolate(getDictionary(state.language).toasts.apartmentUpdated, { apt: apartmentId }));
   };
 
+  const syncComplexSettings = useCallback((nextSettings: ComplexSettings) => {
+    setState((prev) => ({
+      ...prev,
+      settings: nextSettings,
+    }));
+  }, []);
+
   const updateComplexSettings = (updates: Partial<ComplexSettings>) => {
     setState((prev) => ({
       ...prev,
@@ -1143,6 +1160,10 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
         activeApartmentId,
         selectedTransactionId,
         setSelectedTransactionId,
+        selectedTransactionKind,
+        setSelectedTransactionKind,
+        financeVersion,
+        bumpFinanceVersion,
         selectedRequestId,
         setSelectedRequestId,
         selectedAnnouncementId,
@@ -1183,6 +1204,7 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
         addPerson,
         togglePersonAccess,
         updateApartmentOccupancy,
+        syncComplexSettings,
         updateComplexSettings,
         resetDemoData,
       }}

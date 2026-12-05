@@ -190,7 +190,7 @@ export function MaintenanceRequestDetails() {
         <button
           type="button"
           onClick={() => setResidentRoute('requests')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer min-h-[44px]"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           {t.serviceDesk.details.backToRequests}
@@ -208,7 +208,7 @@ export function MaintenanceRequestDetails() {
         <button
           type="button"
           onClick={() => setResidentRoute('requests')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer min-h-[44px]"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           {t.serviceDesk.details.backToRequests}
@@ -244,7 +244,7 @@ export function MaintenanceRequestDetails() {
       <button
         type="button"
         onClick={() => setResidentRoute('requests')}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer min-h-[44px]"
       >
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
         {t.serviceDesk.details.backToRequests}
@@ -268,7 +268,7 @@ export function MaintenanceRequestDetails() {
               onClick={() =>
                 void handleAuthorTransition('CLOSED', t.serviceDesk.toasts.closedByAuthor)
               }
-              className="px-3.5 py-2 rounded-xl bg-success text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="px-3.5 py-2 rounded-xl bg-success text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 abr1-touch-chip"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               {t.serviceDesk.details.confirmCloseBtn}
@@ -279,7 +279,7 @@ export function MaintenanceRequestDetails() {
               onClick={() =>
                 void handleAuthorTransition('IN_PROGRESS', t.serviceDesk.toasts.reopenedByAuthor)
               }
-              className="px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 abr1-touch-chip"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               {t.serviceDesk.details.reopenBtn}
@@ -309,7 +309,7 @@ export function MaintenanceRequestDetails() {
                 )}
               </span>
             </div>
-            <h1 className="text-lg sm:text-xl font-bold text-primary mt-1 break-words">{req.title}</h1>
+            <h1 className="abr1-page-title font-bold text-primary mt-1 break-words">{req.title}</h1>
           </div>
           <ServiceDeskStatusLabel status={req.status} />
         </div>
@@ -396,7 +396,7 @@ export function MaintenanceRequestDetails() {
               onClick={() =>
                 void handleAuthorTransition('CANCELLED', t.serviceDesk.toasts.cancelledByAuthor)
               }
-              className="px-3 py-1.5 rounded-xl border border-danger/30 text-danger hover:bg-danger-surface text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="px-3 py-1.5 rounded-xl border border-danger/30 text-danger hover:bg-danger-surface text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 abr1-touch-chip"
             >
               <XCircle className="w-3.5 h-3.5" />
               {t.serviceDesk.details.cancelRequestBtn}
@@ -491,7 +491,7 @@ export function MaintenanceRequestDetails() {
               <button
                 type="submit"
                 disabled={sendingMsg || !msgText.trim()}
-                className="w-full sm:w-auto justify-center shrink-0 px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                className="w-full sm:w-auto justify-center shrink-0 px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer abr1-touch-chip"
               >
                 <Send className="w-3.5 h-3.5 shrink-0" />
                 {sendingMsg ? t.serviceDesk.details.sendingBtn : t.serviceDesk.details.sendUpdateBtn}

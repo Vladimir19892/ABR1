@@ -9,12 +9,22 @@ import { argon2id } from 'argon2-wasm-edge';
 const STAGING_TARGET = {
   env: 'staging',
   dbName: 'abr1-staging',
-  dbId: '2478e584-b990-401a-a640-80f4a2a6e47a',
+  r2BucketName: 'abr1-attachments-staging',
 } as const;
 
-const MASTER_EMAIL = 'bobgameak@gmail.com';
-const RESIDENT_EMAIL = 'volodya.litvinov.89@bk.ru';
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
+const LOCAL_DEFAULT_MASTER_EMAIL = 'manager@abr1.local';
+const LOCAL_DEFAULT_RESIDENT_EMAIL = 'resident-a20@abr1.local';
+const DEFAULT_RESIDENT_NAME = 'ABR1 Test Resident A-20';
 const RESIDENT_APARTMENT_ID = 'A-20';
+
+function maskEmail(email: string): string {
+  const [local, domain] = email.split('@');
+  if (!local || !domain) return '***';
+  const localMask = local.length <= 2 ? `${local[0] ?? '*'}*` : `${local.slice(0, 2)}***`;
+  return `${localMask}@${domain}`;
+}
 
 const POLICY = {
   memorySize: 19456,
@@ -172,10 +182,14 @@ export function stripJsoncComments(raw: string): string {
   return out;
 }
 
-export function verifyStagingWranglerConfig(wranglerPath = path.resolve('wrangler.jsonc')): {
+export function verifyStagingWranglerConfig(
+  wranglerPath = path.resolve('wrangler.jsonc'),
+  expectedDbId = process.env.ABR1_STAGING_D1_ID?.trim()
+): {
   workerName: string;
   dbName: string;
   dbId: string;
+  r2BucketName: string;
   appEnv: string;
 } {
   if (!fs.existsSync(wranglerPath)) {
@@ -188,6 +202,7 @@ export function verifyStagingWranglerConfig(wranglerPath = path.resolve('wrangle
         name?: string;
         vars?: { APP_ENV?: string };
         d1_databases?: Array<{ binding?: string; database_name?: string; database_id?: string }>;
+        r2_buckets?: Array<{ binding?: string; bucket_name?: string }>;
       };
     };
   };
@@ -215,16 +230,32 @@ export function verifyStagingWranglerConfig(wranglerPath = path.resolve('wrangle
       `Refusing Staging operation: env.staging database_name is "${dbBinding.database_name}", expected "${STAGING_TARGET.dbName}".`
     );
   }
-  if (dbBinding.database_id !== STAGING_TARGET.dbId) {
+  const dbId = (dbBinding.database_id ?? '').trim();
+  if (!dbId || dbId.startsWith('REPLACE_WITH_') || dbId === ZERO_UUID || !UUID_REGEX.test(dbId)) {
     throw new Error(
-      `Refusing Staging operation: env.staging database_id is "${dbBinding.database_id}", expected "${STAGING_TARGET.dbId}".`
+      `Refusing Staging operation: env.staging database_id "${dbBinding.database_id ?? ''}" is not a valid Staging D1 UUID.`
+    );
+  }
+  if (expectedDbId && dbId !== expectedDbId) {
+    throw new Error(
+      `Refusing Staging operation: env.staging database_id is "${dbId}", expected "${expectedDbId}".`
+    );
+  }
+
+  const r2Binding = staging.r2_buckets?.find(
+    (b) => b.binding === 'ATTACHMENTS_BUCKET' || b.bucket_name === STAGING_TARGET.r2BucketName
+  );
+  if (r2Binding && r2Binding.bucket_name !== STAGING_TARGET.r2BucketName) {
+    throw new Error(
+      `Refusing Staging operation: env.staging R2 bucket is "${r2Binding.bucket_name}", expected "${STAGING_TARGET.r2BucketName}".`
     );
   }
 
   return {
     workerName: staging.name ?? 'abr1-portal-staging',
     dbName: dbBinding.database_name,
-    dbId: dbBinding.database_id,
+    dbId,
+    r2BucketName: r2Binding?.bucket_name ?? STAGING_TARGET.r2BucketName,
     appEnv,
   };
 }
@@ -259,7 +290,7 @@ function runStagingD1QueryJson<T = Record<string, unknown>>(sql: string): T[] {
   return parsed[0]?.results ?? [];
 }
 
-function verifyRemoteStagingD1Metadata(): void {
+function verifyRemoteStagingD1Metadata(expectedDbId: string): void {
   const [cmd, ...prefix] = getWranglerCliArgsPrefix();
   const raw = execFileSync(
     cmd,
@@ -276,9 +307,9 @@ function verifyRemoteStagingD1Metadata(): void {
   if (!remoteId) {
     throw new Error('Remote D1 metadata did not return a database UUID.');
   }
-  if (remoteId !== STAGING_TARGET.dbId) {
+  if (remoteId !== expectedDbId) {
     throw new Error(
-      `Remote D1 verification failed: expected ID "${STAGING_TARGET.dbId}", got "${remoteId}".`
+      `Remote D1 verification failed: expected ID "${expectedDbId}", got "${remoteId}".`
     );
   }
   if (info.name && info.name !== STAGING_TARGET.dbName) {
@@ -656,13 +687,38 @@ async function runStagingInspectAndMaybeApply(args: Record<string, string | bool
     );
   }
 
+  const masterEmail = (
+    typeof args['master-email'] === 'string'
+      ? args['master-email']
+      : process.env.ABR1_STAGING_MASTER_EMAIL ?? ''
+  ).trim();
+  const residentEmail = (
+    typeof args['resident-email'] === 'string'
+      ? args['resident-email']
+      : process.env.ABR1_STAGING_RESIDENT_EMAIL ?? ''
+  ).trim();
+  const residentName = (
+    typeof args['resident-name'] === 'string'
+      ? args['resident-name']
+      : process.env.ABR1_STAGING_RESIDENT_NAME ?? DEFAULT_RESIDENT_NAME
+  ).trim();
+
+  if (!masterEmail || !residentEmail) {
+    throw new Error(
+      'Staging mode requires ABR1_STAGING_MASTER_EMAIL and ABR1_STAGING_RESIDENT_EMAIL (or --master-email and --resident-email).'
+    );
+  }
+  if (masterEmail.toLowerCase() === residentEmail.toLowerCase()) {
+    throw new Error('Staging Master and Resident accounts must use distinct email addresses.');
+  }
+
   const cfg = verifyStagingWranglerConfig();
   console.log(
-    `Verified wrangler.jsonc Staging target: worker=${cfg.workerName}, db=${cfg.dbName}, id=${cfg.dbId}, env=${cfg.appEnv}.`
+    `Verified wrangler.jsonc Staging target: worker=${cfg.workerName}, db=${cfg.dbName}, r2=${cfg.r2BucketName}, env=${cfg.appEnv}.`
   );
 
-  verifyRemoteStagingD1Metadata();
-  console.log(`Verified remote Cloudflare D1 target "${STAGING_TARGET.dbName}" (${STAGING_TARGET.dbId}).`);
+  verifyRemoteStagingD1Metadata(cfg.dbId);
+  console.log(`Verified remote Cloudflare D1 target "${STAGING_TARGET.dbName}".`);
 
   const migCountRows = runStagingD1QueryJson<{ count: number }>('SELECT COUNT(*) AS count FROM d1_migrations;');
   const migCount = Number(migCountRows[0]?.count ?? 0);
@@ -671,19 +727,19 @@ async function runStagingInspectAndMaybeApply(args: Record<string, string | bool
   }
   console.log(`Staging D1 schema check passed (${migCount} applied migrations).`);
 
-  const beforeMaster = inspectStagingAccount(MASTER_EMAIL);
-  const beforeResident = inspectStagingAccount(RESIDENT_EMAIL);
+  const beforeMaster = inspectStagingAccount(masterEmail.toLowerCase());
+  const beforeResident = inspectStagingAccount(residentEmail.toLowerCase());
 
-  console.log('Pre-provisioning Staging account state (no secrets printed):');
+  console.log('Pre-provisioning Staging account state (no secrets or raw emails printed):');
   console.log(
     JSON.stringify(
       {
         master: beforeMaster
-          ? { ...beforeMaster }
-          : { emailNormalized: MASTER_EMAIL, exists: false },
+          ? { ...beforeMaster, emailNormalized: maskEmail(beforeMaster.emailNormalized) }
+          : { emailNormalized: maskEmail(masterEmail.toLowerCase()), exists: false },
         resident: beforeResident
-          ? { ...beforeResident }
-          : { emailNormalized: RESIDENT_EMAIL, exists: false },
+          ? { ...beforeResident, emailNormalized: maskEmail(beforeResident.emailNormalized) }
+          : { emailNormalized: maskEmail(residentEmail.toLowerCase()), exists: false },
       },
       null,
       2
@@ -699,14 +755,14 @@ async function runStagingInspectAndMaybeApply(args: Record<string, string | bool
 
   const masterPassword = await resolvePasswordForAccount({
     label: 'Staging Master (MANAGER)',
-    email: MASTER_EMAIL,
+    email: masterEmail,
     envNames: ['ABR1_STAGING_MASTER_PASSWORD', 'ABR1_MASTER_PASSWORD'],
     required: masterNeedsPassword,
   });
 
   const residentPassword = await resolvePasswordForAccount({
     label: 'Staging Resident (A-20)',
-    email: RESIDENT_EMAIL,
+    email: residentEmail,
     envNames: ['ABR1_STAGING_RESIDENT_PASSWORD', 'ABR1_RESIDENT_A20_PASSWORD'],
     required: residentNeedsPassword,
   });
@@ -721,11 +777,11 @@ async function runStagingInspectAndMaybeApply(args: Record<string, string | bool
   ]);
 
   const sql = buildBootstrapSql({
-    masterEmailRaw: MASTER_EMAIL,
+    masterEmailRaw: masterEmail,
     masterName: 'ABR1 Master Manager',
     masterPasswordHash: masterHash,
-    residentEmailRaw: RESIDENT_EMAIL,
-    residentName: 'Volodymyr Litvinov',
+    residentEmailRaw: residentEmail,
+    residentName,
     residentPasswordHash: residentHash,
     residentApartmentId: RESIDENT_APARTMENT_ID,
     preserveExistingPasswords: !resetExistingPasswords,
@@ -756,10 +812,23 @@ async function runStagingInspectAndMaybeApply(args: Record<string, string | bool
     fs.rmSync(tmpFile, { force: true });
   }
 
-  const afterMaster = inspectStagingAccount(MASTER_EMAIL);
-  const afterResident = inspectStagingAccount(RESIDENT_EMAIL);
+  const afterMaster = inspectStagingAccount(masterEmail.toLowerCase());
+  const afterResident = inspectStagingAccount(residentEmail.toLowerCase());
   console.log('Post-provisioning Staging verification:');
-  console.log(JSON.stringify({ master: afterMaster, resident: afterResident }, null, 2));
+  console.log(
+    JSON.stringify(
+      {
+        master: afterMaster
+          ? { ...afterMaster, emailNormalized: maskEmail(afterMaster.emailNormalized) }
+          : null,
+        resident: afterResident
+          ? { ...afterResident, emailNormalized: maskEmail(afterResident.emailNormalized) }
+          : null,
+      },
+      null,
+      2
+    )
+  );
 
   if (!afterMaster || afterMaster.status !== 'active' || !afterMaster.roles.includes('MANAGER') || !afterMaster.hasPassword) {
     throw new Error('Post-provisioning verification failed for Master account in Staging.');
@@ -789,7 +858,9 @@ async function main() {
   }
 
   const masterEmailRaw =
-    typeof args['master-email'] === 'string' ? args['master-email'].trim() : MASTER_EMAIL;
+    typeof args['master-email'] === 'string'
+      ? args['master-email'].trim()
+      : (process.env.ABR1_MASTER_EMAIL ?? LOCAL_DEFAULT_MASTER_EMAIL).trim();
   const masterName =
     typeof args['master-name'] === 'string' ? args['master-name'].trim() : 'ABR1 Master Manager';
   const masterPassword =
@@ -800,9 +871,9 @@ async function main() {
   const residentEmailRaw =
     typeof args['resident-email'] === 'string'
       ? args['resident-email'].trim()
-      : RESIDENT_EMAIL;
+      : (process.env.ABR1_RESIDENT_EMAIL ?? LOCAL_DEFAULT_RESIDENT_EMAIL).trim();
   const residentName =
-    typeof args['resident-name'] === 'string' ? args['resident-name'].trim() : 'Volodymyr Litvinov';
+    typeof args['resident-name'] === 'string' ? args['resident-name'].trim() : DEFAULT_RESIDENT_NAME;
   const residentPassword =
     typeof args['resident-password'] === 'string'
       ? args['resident-password']

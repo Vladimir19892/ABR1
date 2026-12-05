@@ -23,7 +23,7 @@ export function AnnouncementDetails() {
       <button
         type="button"
         onClick={() => setResidentRoute('announcements')}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+        className="inline-flex items-center gap-1.5 min-h-[44px] text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
       >
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
         {t.announcements.backToList}
@@ -37,7 +37,7 @@ export function AnnouncementDetails() {
           <span>{formatDate(ann.date)}</span>
         </div>
 
-        <h1 className="text-xl sm:text-2xl font-bold text-primary leading-snug break-words">{annLoc.title}</h1>
+        <h1 className="abr1-page-title font-bold text-primary leading-snug break-words">{annLoc.title}</h1>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-surface border border-outline text-xs min-w-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -77,7 +77,7 @@ export function AnnouncementDetails() {
               onClick={() =>
                 showToast(format(t.announcements.toastFileDownloaded, { name: annLoc.attachmentName ?? '' }))
               }
-              className="px-3 py-1.5 rounded-lg border border-outline bg-surface-card hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="abr1-touch-chip px-3 py-1.5 rounded-lg border border-outline bg-surface-card hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <Download className="w-3.5 h-3.5" />
               {t.announcements.downloadBtn}
@@ -95,7 +95,7 @@ export function AnnouncementDetails() {
             <button
               type="button"
               onClick={() => markAnnouncementRead(ann.id)}
-              className="px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
+              className="abr1-touch-chip px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               {t.announcements.markReadBtn}

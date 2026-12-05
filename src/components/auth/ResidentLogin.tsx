@@ -58,9 +58,9 @@ export function ResidentLogin() {
   };
 
   return (
-    <div className="min-h-screen bg-surface flex flex-col lg:flex-row overflow-x-hidden">
+    <div className="min-h-[100dvh] bg-surface flex flex-col lg:flex-row overflow-x-clip">
       {/* Left / Start architectural panel */}
-      <div className="relative lg:w-1/2 bg-primary text-on-primary flex flex-col justify-between p-6 sm:p-10 overflow-hidden min-h-[240px] lg:min-h-screen">
+      <div className="relative lg:w-1/2 bg-primary text-on-primary flex flex-col justify-between abr1-auth-hero overflow-hidden min-h-[240px] lg:min-h-[100dvh]">
         <div className="absolute inset-0">
           <SafeImage
             src={RESORT_HERO}
@@ -110,7 +110,7 @@ export function ResidentLogin() {
       </div>
 
       {/* Right / End form panel */}
-      <div className="lg:w-1/2 flex flex-col justify-center items-center p-4 sm:p-8 lg:p-10">
+      <div className="lg:w-1/2 flex flex-col justify-center items-center abr1-auth-form-col">
         <div className="w-full max-w-md min-w-0">
           {/* Language Switcher */}
           <div className="flex items-center justify-between gap-3 mb-6 pb-4 border-b border-outline">
@@ -122,7 +122,7 @@ export function ResidentLogin() {
               value={lang}
               onChange={(e) => setLanguage(e.target.value as LanguageCode)}
               aria-label={t.common.languageAria}
-              className="px-3 py-1.5 rounded-lg border border-outline bg-surface-card text-xs font-semibold text-primary shrink-0 focus:outline-none focus:border-accent"
+              className="px-3 py-1.5 min-h-[44px] sm:min-h-[38px] rounded-lg border border-outline bg-surface-card text-xs font-semibold text-primary shrink-0 focus:outline-none focus:border-accent"
             >
               {SUPPORTED_LANGUAGES.map((code) => (
                 <option key={code} value={code}>
@@ -194,7 +194,7 @@ export function ResidentLogin() {
                   <button
                     type="button"
                     onClick={() => setShowPass((v) => !v)}
-                    className="px-3 py-2.5 shrink-0 flex items-center text-on-surface-muted hover:text-primary cursor-pointer"
+                    className="abr1-touch-target shrink-0 flex items-center justify-center text-on-surface-muted hover:text-primary cursor-pointer"
                     aria-label={showPass ? t.common.hidePassword : t.common.showPassword}
                   >
                     {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -202,7 +202,7 @@ export function ResidentLogin() {
                 </div>
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-on-surface-muted cursor-pointer select-none">
+              <label className="flex items-center gap-2.5 min-h-[44px] sm:min-h-0 text-xs text-on-surface-muted cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={remember}
@@ -215,7 +215,7 @@ export function ResidentLogin() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-3 px-4 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                className="w-full min-h-[46px] py-3 px-4 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-sm font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
                 <Lock className="w-4 h-4 shrink-0" />
                 <span>{submitting ? t.auth.signingIn : t.auth.signInBtn}</span>
@@ -228,7 +228,7 @@ export function ResidentLogin() {
               <button
                 type="button"
                 onClick={() => setAuthRoute('activation')}
-                className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-accent hover:text-primary cursor-pointer"
+                className="mt-1 inline-flex items-center gap-1 min-h-[44px] px-2 text-xs font-semibold text-accent hover:text-primary cursor-pointer"
               >
                 <span>{t.auth.activateAccount}</span>
                 <ArrowRight className="w-3.5 h-3.5 shrink-0 rtl:rotate-180" />

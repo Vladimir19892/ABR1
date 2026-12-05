@@ -1,4 +1,5 @@
 import {
+  ApartmentRelationshipType,
   ManagementRoute,
   OccupancyStatus,
   RequestPriority,
@@ -9,6 +10,7 @@ import {
   ServiceDeskPriority,
   ServiceDeskStatus,
   ServiceDeskUpdateType,
+  SystemRole,
 } from '../types/abr1';
 
 export type PluralCategory = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
@@ -257,6 +259,12 @@ export interface TranslationDictionary {
     filterCharges: string;
     filterAdditional: string;
     emptyFiltered: string;
+    financeRestrictedTitle: string;
+    financeRestrictedBody: string;
+    loading: string;
+    loadError: string;
+    retryBtn: string;
+    originalAndTry: string;
   };
 
   transactionDetails: {
@@ -278,6 +286,17 @@ export interface TranslationDictionary {
     totalPaidLabel: string;
     downloadReceiptBtn: string;
     toastDownloaded: string;
+    originalAmountLabel: string;
+    exchangeRateLabel: string;
+    tryEquivalentLabel: string;
+    allocatedAmountLabel: string;
+    remainingDebtLabel: string;
+    advanceUnallocatedLabel: string;
+    statusLabel: string;
+    commentLabel: string;
+    allocationsTitle: string;
+    allocationsEmpty: string;
+    voidedReasonLabel: string;
   };
 
   monthlyCharges: {
@@ -302,6 +321,9 @@ export interface TranslationDictionary {
     verificationTitle: string;
     verificationBody: string;
     toastCopied: string;
+    loading: string;
+    loadError: string;
+    ibanNotConfigured: string;
   };
 
   requests: {
@@ -527,6 +549,13 @@ export interface TranslationDictionary {
       colAmount: string;
       activeRequestsTitle: string;
       serviceDeskBtn: string;
+      financeLoading: string;
+      financeLoadError: string;
+      periodCurrentLabel: string;
+      periodAllYearLabel: string;
+      collectedYearSub: string;
+      noRecentPayments: string;
+      noDebtors: string;
     };
     apartments: {
       title: string;
@@ -547,6 +576,10 @@ export interface TranslationDictionary {
       debtBadge: string;
       creditBadge: string;
       rowMeta: string;
+      loadingList: string;
+      loadErrorTitle: string;
+      emptyFiltered: string;
+      noLinkedOwner: string;
     };
     aptDetails: {
       backToList: string;
@@ -584,6 +617,16 @@ export interface TranslationDictionary {
       amountTryLabel: string;
       payMethodLabel: string;
       creditPaymentBtn: string;
+      peopleLoading: string;
+      peopleLoadError: string;
+      noLinkedPeople: string;
+      noLinkedOwner: string;
+      currencyLabel: string;
+      rateLabel: string;
+      voidBtn: string;
+      reverseBtn: string;
+      financeLoading: string;
+      financeLoadError: string;
     };
     residents: {
       title: string;
@@ -608,6 +651,63 @@ export interface TranslationDictionary {
       emailPlaceholder: string;
       createInviteBtn: string;
       aptOption: string;
+      tabStaff: string;
+      statusAll: string;
+      statusActive: string;
+      statusInvited: string;
+      statusSuspended: string;
+      refreshBtn: string;
+      loadingList: string;
+      loadErrorTitle: string;
+      emptyTitle: string;
+      emptySub: string;
+      resetFiltersBtn: string;
+      noApartments: string;
+      noPhone: string;
+      noEmail: string;
+      languageLabel: string;
+      rolesSectionTitle: string;
+      saveRolesBtn: string;
+      rolesSavedToast: string;
+      linkApartmentTitle: string;
+      linkApartmentBtn: string;
+      unlinkBtn: string;
+      relationshipTypeLabel: string;
+      primaryContactLabel: string;
+      financeAccessLabel: string;
+      financeAllowed: string;
+      financeRestricted: string;
+      toggleFinanceBtn: string;
+      apartmentLinkedToast: string;
+      apartmentUnlinkedToast: string;
+      financeUpdatedToast: string;
+      securityActionsTitle: string;
+      revokeSessionsBtn: string;
+      sessionsRevokedToast: string;
+      issueActivationTokenBtn: string;
+      issueRecoveryTokenBtn: string;
+      recoveryActiveOnlyHint: string;
+      suspendedTokenBlockedHint: string;
+      tokenModalTitle: string;
+      tokenOneTimeWarning: string;
+      tokenActionActivation: string;
+      tokenActionRecovery: string;
+      tokenExpiresLabel: string;
+      copyTokenBtn: string;
+      tokenCopiedToast: string;
+      revokeTokenBtn: string;
+      tokenRevokedToast: string;
+      statusSuspendedToast: string;
+      statusReactivatedToast: string;
+      validationNameEmailRole: string;
+      validationRoleRequired: string;
+      validationApartmentRequired: string;
+      attachInitialApartmentLabel: string;
+      savingLabel: string;
+      statusLabels: Record<'invited' | 'active' | 'suspended', string>;
+      systemRoleLabels: Record<SystemRole, string>;
+      relationshipLabels: Record<ApartmentRelationshipType, string>;
+      errorCodes: Record<string, string>;
     };
     finances: {
       title: string;
@@ -662,6 +762,99 @@ export interface TranslationDictionary {
       payAptOption: string;
       payPurposeLabel: string;
       submitPaymentBtn: string;
+      loadingLedger: string;
+      loadError: string;
+      retryBtn: string;
+      includeReversedLabel: string;
+      currencyLabel: string;
+      exchangeRateLabel: string;
+      exchangeRateHint: string;
+      tryPreviewLabel: string;
+      paymentDateLabel: string;
+      commentLabel: string;
+      commentPlaceholder: string;
+      chargeTargetLabel: string;
+      chargeTargetBulk: string;
+      chargeTargetSingle: string;
+      apartmentLabel: string;
+      dueDateLabel: string;
+      voidBtn: string;
+      reverseBtn: string;
+      voidChargeTitle: string;
+      reversePaymentTitle: string;
+      reverseExpenseTitle: string;
+      reasonLabel: string;
+      reasonPlaceholder: string;
+      confirmCorrectionBtn: string;
+      correctionAuditNote: string;
+      expenseFormTitle: string;
+      expenseTitleLabel: string;
+      expenseTitlePlaceholder: string;
+      expenseCategoryLabel: string;
+      expenseDateLabel: string;
+      recordExpenseBtn: string;
+      reminderModalTitle: string;
+      reminderAuditDisclaimer: string;
+      reminderNoteLabel: string;
+      reminderNotePlaceholder: string;
+      confirmReminderAuditBtn: string;
+      lastReminderLabel: string;
+      noReminderRecorded: string;
+      debtorsOverviewMeta: string;
+      statusLabels: {
+        active: string;
+        voided: string;
+        posted: string;
+        reversed: string;
+        paid: string;
+        partial: string;
+        unpaid: string;
+      };
+      methods: {
+        bank_transfer: string;
+        cash: string;
+        card: string;
+        other: string;
+      };
+      expenseCategories: {
+        electricity: string;
+        water: string;
+        pool: string;
+        elevator: string;
+        cleaning: string;
+        garden: string;
+        security: string;
+        repairs: string;
+        management: string;
+        other: string;
+      };
+      chargeKinds: {
+        monthly_aidat: string;
+        additional: string;
+        adjustment: string;
+      };
+      errors: {
+        FINANCE_CONFLICT: string;
+        DUPLICATE_PERIOD_CHARGE: string;
+        IDEMPOTENCY_KEY_CONFLICT: string;
+        NO_OUTSTANDING_DEBT: string;
+        INVALID_CURRENCY: string;
+        INVALID_EXCHANGE_RATE: string;
+        VALIDATION_ERROR: string;
+        FORBIDDEN: string;
+        NETWORK_ERROR: string;
+        GENERIC: string;
+      };
+      toasts: {
+        paymentSaved: string;
+        singleChargeSaved: string;
+        bulkChargesSaved: string;
+        expenseSaved: string;
+        chargeVoided: string;
+        paymentReversed: string;
+        expenseReversed: string;
+        reminderRecordedAudit: string;
+      };
     };
     maintenance: {
       title: string;
@@ -768,11 +961,17 @@ export interface TranslationDictionary {
       toastCsv: string;
       toastPdf: string;
       toastXlsx: string;
+      loading: string;
+      loadError: string;
+      colCurrency: string;
+      colOriginalAmount: string;
+      colExchangeRate: string;
+      colTryEquivalent: string;
+      colStatus: string;
     };
     settings: {
       title: string;
       subtitle: string;
-      resetDemoBtn: string;
       bankCardTitle: string;
       complexNameLabel: string;
       defaultAidatLabel: string;
@@ -780,10 +979,25 @@ export interface TranslationDictionary {
       bankLabel: string;
       ibanLabel: string;
       saveSettingsBtn: string;
+      savingLabel: string;
+      settingsLoading: string;
+      settingsLoadError: string;
+      validationError: string;
       staffTitle: string;
-      staffMembers: { name: string; role: string; scope: string }[];
+      staffLoading: string;
+      staffLoadError: string;
+      staffEmpty: string;
       auditTitle: string;
       auditSub: string;
+      auditLoadedLimitHint: string;
+      auditLoading: string;
+      auditLoadError: string;
+      auditEmpty: string;
+      auditSearchPlaceholder: string;
+      auditAllActions: string;
+      auditActorSystem: string;
+      auditRetryBtn: string;
+      auditMetadataEmpty: string;
       colTime: string;
       colStaff: string;
       colAction: string;

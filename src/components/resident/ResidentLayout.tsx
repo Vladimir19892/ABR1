@@ -69,19 +69,19 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
   ];
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface flex flex-col min-w-0 overflow-x-clip">
+    <div className="min-h-[100dvh] bg-surface text-on-surface flex flex-col min-w-0 overflow-x-clip">
       {/* Top Header */}
-      <header className="sticky top-0 z-30 bg-surface-card/95 backdrop-blur-sm border-b border-outline">
-        <div className="max-w-5xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
-          <div className="flex items-center gap-3 min-w-0">
+      <header className="sticky top-0 z-30 abr1-header-bar bg-surface-card/95 backdrop-blur-sm border-b border-outline flex items-center">
+        <div className="max-w-5xl w-full mx-auto h-14 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setResidentRoute('home')}
-              className="flex items-center gap-2.5 text-start cursor-pointer min-w-0"
+              className="flex items-center gap-2.5 text-start cursor-pointer min-w-0 min-h-[44px] py-1"
             >
               <BrandMark size={32} />
               <div className="leading-tight min-w-0">
-                <div className="font-display font-bold text-sm text-primary tracking-tight">
+                <div className="font-display font-bold text-sm text-primary tracking-tight truncate">
                   <bdi dir="ltr">{t.common.complexShort}</bdi>
                 </div>
                 <div className="text-[11px] text-on-surface-muted tabular-nums truncate">
@@ -92,13 +92,13 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
             </button>
 
             {/* Desktop Navigation */}
-            <nav className="hidden lg:flex items-center gap-1 ms-4" aria-label={t.nav.residentNavAria}>
+            <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 ms-1.5 xl:ms-3 min-w-0" aria-label={t.nav.residentNavAria}>
               {navItems.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => setResidentRoute(item.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`px-2 xl:px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                     item.active
                       ? 'bg-accent-surface text-primary'
                       : 'text-on-surface-muted hover:text-primary hover:bg-surface'
@@ -116,8 +116,8 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
             </nav>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <div className="hidden md:flex items-center gap-1 px-2 py-1 rounded-lg border border-outline bg-surface">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <div className="hidden md:flex items-center gap-1 px-2.5 py-1 min-h-[38px] rounded-xl border border-outline bg-surface">
               <Globe className="w-3.5 h-3.5 text-secondary shrink-0" aria-hidden="true" />
               <select
                 value={lang}
@@ -136,7 +136,7 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
             <button
               type="button"
               onClick={() => setResidentRoute('search')}
-              className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              className={`abr1-touch-target lg:min-w-[38px] lg:min-h-[38px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
                 residentRoute === 'search'
                   ? 'bg-accent-surface text-primary'
                   : 'text-on-surface-muted hover:bg-surface hover:text-primary'
@@ -150,12 +150,12 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
             <button
               type="button"
               onClick={() => setResidentRoute('announcements')}
-              className="relative w-9 h-9 rounded-lg flex items-center justify-center text-on-surface-muted hover:bg-surface hover:text-primary transition-colors cursor-pointer"
+              className="relative abr1-touch-target lg:min-w-[38px] lg:min-h-[38px] rounded-xl flex items-center justify-center text-on-surface-muted hover:bg-surface hover:text-primary transition-colors cursor-pointer"
               aria-label={t.nav.notificationsAria}
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
-                <span className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-danger" />
+                <span className="absolute top-2.5 end-2.5 lg:top-1.5 lg:end-1.5 w-2 h-2 rounded-full bg-danger" />
               )}
             </button>
 
@@ -163,7 +163,7 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
               <button
                 type="button"
                 onClick={() => setPortalMode('management')}
-                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary transition-colors cursor-pointer whitespace-nowrap"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 min-h-[44px] lg:min-h-[38px] py-1.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary transition-colors cursor-pointer whitespace-nowrap"
                 title={t.nav.switchToManagementTitle}
               >
                 <Building2 className="w-3.5 h-3.5 text-secondary shrink-0" />
@@ -174,23 +174,25 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
             <button
               type="button"
               onClick={() => setResidentRoute('profile')}
-              className="w-8 h-8 rounded-full bg-primary text-on-primary text-xs font-bold flex items-center justify-center cursor-pointer shrink-0"
+              className="abr1-touch-target lg:min-w-[38px] lg:min-h-[38px] rounded-xl flex items-center justify-center cursor-pointer shrink-0 hover:bg-surface/70 transition-colors"
               aria-label={t.nav.profileAria}
             >
-              {getInitials(displayName)}
+              <span className="w-8 h-8 rounded-full bg-primary text-on-primary text-xs font-bold flex items-center justify-center">
+                {getInitials(displayName)}
+              </span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-5xl w-full min-w-0 mx-auto px-3 sm:px-6 pt-5 pb-24 lg:pb-10">
+      <main className="flex-1 max-w-5xl w-full min-w-0 mx-auto abr1-resident-main abr1-cq">
         {children}
       </main>
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-card border-t border-outline px-1.5 sm:px-2 py-1.5 flex items-center justify-around gap-0.5"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-card/98 backdrop-blur-sm border-t border-outline abr1-bottom-bar flex items-center justify-around gap-0.5"
         aria-label={t.nav.mobileMenuAria}
       >
         {navItems.map((item) => (
@@ -198,8 +200,8 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
             key={item.id}
             type="button"
             onClick={() => setResidentRoute(item.id)}
-            className={`relative flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 px-1 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer ${
-              item.active ? 'text-primary' : 'text-on-surface-muted'
+            className={`relative flex-1 min-w-0 min-h-[48px] flex flex-col items-center justify-center gap-0.5 px-1 py-1.5 rounded-xl text-[10px] sm:text-[11px] font-semibold transition-colors cursor-pointer ${
+              item.active ? 'text-primary bg-accent-surface/55' : 'text-on-surface-muted hover:text-primary'
             }`}
           >
             <div className="relative">

@@ -32,7 +32,7 @@ export function ResidentAnnouncements() {
     <div className="space-y-5 min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold text-primary break-words">{t.announcements.title}</h1>
+          <h1 className="abr1-page-title font-bold text-primary break-words">{t.announcements.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">
             {format(t.announcements.subtitle, {
               apt: apt.id,
@@ -43,7 +43,7 @@ export function ResidentAnnouncements() {
         <button
           type="button"
           onClick={() => setResidentRoute('documents')}
-          className="self-start px-3.5 py-2 rounded-xl border border-outline bg-surface-card hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          className="abr1-touch-chip self-start px-3.5 py-2 rounded-xl border border-outline bg-surface-card hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
         >
           <FileText className="w-4 h-4 text-secondary" />
           {t.announcements.documentsBtn}
@@ -56,7 +56,7 @@ export function ResidentAnnouncements() {
             key={cat}
             type="button"
             onClick={() => setCategory(cat)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            className={`abr1-touch-chip px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               category === cat
                 ? 'bg-primary text-on-primary'
                 : 'bg-surface-card border border-outline text-on-surface-muted hover:text-primary'

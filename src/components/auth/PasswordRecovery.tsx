@@ -96,13 +96,13 @@ export function PasswordRecovery() {
   };
 
   return (
-    <div className="min-h-screen bg-surface flex items-center justify-center p-4 sm:p-6 overflow-x-hidden">
+    <div className="abr1-auth-screen bg-surface flex items-center justify-center overflow-x-clip">
       <div className="w-full max-w-md min-w-0 bg-surface-card border border-outline rounded-2xl p-5 sm:p-7 shadow-sm text-start">
         <div className="flex items-center justify-between gap-3 mb-5">
           <button
             type="button"
             onClick={() => setAuthRoute('login')}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[44px] px-1 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4 shrink-0 rtl:rotate-180" />
             <span>{t.auth.activation.backToLogin}</span>

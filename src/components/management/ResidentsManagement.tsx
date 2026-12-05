@@ -1,107 +1,646 @@
-import React, { useMemo, useState } from 'react';
-import { Plus, Search, ShieldOff, ShieldCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  KeyRound,
+  Link2,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  ShieldOff,
+  Trash2,
+  UserX,
+} from 'lucide-react';
+import { SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../i18n/translations';
 import { useTranslation } from '../../i18n/useTranslation';
+import {
+  createAdminPerson,
+  issueAdminActionToken,
+  linkAdminPersonApartment,
+  listAdminApartments,
+  listAdminPeople,
+  revokeAdminActionToken,
+  revokeAdminPersonSessions,
+  setAdminFinanceAccess,
+  setAdminPersonRoles,
+  setAdminPersonStatus,
+  unlinkAdminPersonApartment,
+  type AdminActionTokenResult,
+  type AdminApartmentOption,
+  type AdminPersonRecord,
+  type AdminPersonStatus,
+} from '../../services/adminApi';
 import { useAbr1 } from '../../store/abr1Store';
+import type { ApartmentRelationshipType, LanguageCode, SystemRole } from '../../types/abr1';
 import { Modal } from '../common/Modal';
 
+const ALL_SYSTEM_ROLES: SystemRole[] = [
+  'MANAGER',
+  'ACCOUNTANT',
+  'MAINTENANCE_STAFF',
+  'PROPERTY_OWNER',
+  'TENANT_RESIDENT',
+];
+
+const ALL_RELATIONSHIP_TYPES: ApartmentRelationshipType[] = [
+  'owner',
+  'co_owner',
+  'tenant',
+  'family_member',
+  'authorized_representative',
+];
+
+const STAFF_ROLES: SystemRole[] = ['MANAGER', 'ACCOUNTANT', 'MAINTENANCE_STAFF'];
+
 export function ResidentsManagement() {
-  const { people, apartments, addPerson, togglePersonAccess, setSelectedAdminApartmentId, setManagementRoute } = useAbr1();
-  const { t, format, formatNumber, tDomain } = useTranslation();
+  const {
+    handleApiUnauthorized,
+    setSelectedAdminApartmentId,
+    setManagementRoute,
+    showToast,
+  } = useAbr1();
+  const { t, format, formatDateTime, formatNumber } = useTranslation();
 
-  const [roleFilter, setRoleFilter] = useState<'all' | 'owner' | 'tenant'>('all');
+  const [people, setPeople] = useState<AdminPersonRecord[]>([]);
+  const [apartments, setApartments] = useState<AdminApartmentOption[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const [roleFilter, setRoleFilter] = useState<'all' | 'owner' | 'tenant' | 'staff'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | AdminPersonStatus>('all');
   const [search, setSearch] = useState('');
-  const [selectedId, setSelectedId] = useState(people[0]?.id ?? 'P-1');
-  const [addOpen, setAddOpen] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<'owner' | 'tenant'>('tenant');
-  const [apartmentId, setApartmentId] = useState('A-8');
-  const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
+  // Selected person role editor state
+  const [draftRoles, setDraftRoles] = useState<SystemRole[]>([]);
+  const [rolesSaving, setRolesSaving] = useState(false);
+  const [rolesError, setRolesError] = useState<string | null>(null);
+
+  // Apartment linking state
+  const [linkAptId, setLinkAptId] = useState('');
+  const [linkRelType, setLinkRelType] = useState<ApartmentRelationshipType>('tenant');
+  const [linkPrimary, setLinkPrimary] = useState(false);
+  const [linkFinance, setLinkFinance] = useState(false);
+  const [linkSaving, setLinkSaving] = useState(false);
+  const [apartmentActionKey, setApartmentActionKey] = useState<string | null>(null);
+  const [apartmentsError, setApartmentsError] = useState<string | null>(null);
+
+  // Security / token state
+  const [securityBusy, setSecurityBusy] = useState<string | null>(null);
+  const [securityError, setSecurityError] = useState<string | null>(null);
+  const [issuedToken, setIssuedToken] = useState<AdminActionTokenResult | null>(null);
+  const [tokenCopied, setTokenCopied] = useState(false);
+  const [tokenRevoking, setTokenRevoking] = useState(false);
+  const [tokenModalError, setTokenModalError] = useState<string | null>(null);
+
+  // Create user modal state
+  const [addOpen, setAddOpen] = useState(false);
+  const [createName, setCreateName] = useState('');
+  const [createEmail, setCreateEmail] = useState('');
+  const [createPhone, setCreatePhone] = useState('');
+  const [createLang, setCreateLang] = useState<LanguageCode>('ru');
+  const [createRoles, setCreateRoles] = useState<SystemRole[]>(['TENANT_RESIDENT']);
+  const [attachInitialApt, setAttachInitialApt] = useState(false);
+  const [createAptId, setCreateAptId] = useState('');
+  const [createRelType, setCreateRelType] = useState<ApartmentRelationshipType>('tenant');
+  const [createPrimary, setCreatePrimary] = useState(false);
+  const [createFinance, setCreateFinance] = useState(false);
+  const [createSubmitting, setCreateSubmitting] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  const resolveErrorMessage = useCallback(
+    (code?: string, fallback?: string): string => {
+      if (code && t.management.residents.errorCodes[code]) {
+        return t.management.residents.errorCodes[code];
+      }
+      if (fallback && fallback.trim()) {
+        return fallback;
+      }
+      return t.management.residents.errorCodes.NETWORK_ERROR;
+    },
+    [t]
+  );
+
+  const loadDirectory = useCallback(
+    async (opts?: { silent?: boolean; selectPersonId?: string }) => {
+      if (opts?.silent) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setLoadError(null);
+
+      try {
+        const [peopleRes, aptsRes] = await Promise.all([
+          listAdminPeople(),
+          listAdminApartments(),
+        ]);
+
+        if (
+          (!peopleRes.ok && peopleRes.status === 401) ||
+          (!aptsRes.ok && aptsRes.status === 401)
+        ) {
+          handleApiUnauthorized();
+          return;
+        }
+
+        if (!peopleRes.ok) {
+          setLoadError(resolveErrorMessage(peopleRes.code, peopleRes.message));
+          return;
+        }
+        if (!aptsRes.ok) {
+          setLoadError(resolveErrorMessage(aptsRes.code, aptsRes.message));
+          return;
+        }
+
+        const loadedPeople = peopleRes.data.people;
+        const loadedApts = aptsRes.data.apartments;
+        setPeople(loadedPeople);
+        setApartments(loadedApts);
+
+        if (loadedApts.length > 0) {
+          setLinkAptId((prev) =>
+            loadedApts.some((a) => a.apartmentId === prev) ? prev : loadedApts[0].apartmentId
+          );
+          setCreateAptId((prev) =>
+            loadedApts.some((a) => a.apartmentId === prev) ? prev : loadedApts[0].apartmentId
+          );
+        }
+
+        setSelectedId((prev) => {
+          if (opts?.selectPersonId && loadedPeople.some((p) => p.personId === opts.selectPersonId)) {
+            return opts.selectPersonId;
+          }
+          if (prev && loadedPeople.some((p) => p.personId === prev)) {
+            return prev;
+          }
+          return loadedPeople[0]?.personId ?? null;
+        });
+      } catch {
+        setLoadError(t.management.residents.errorCodes.NETWORK_ERROR);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [handleApiUnauthorized, resolveErrorMessage, t.management.residents.errorCodes.NETWORK_ERROR]
+  );
+
+  useEffect(() => {
+    void loadDirectory();
+  }, [loadDirectory]);
 
   const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     return people
-      .filter((p) => (roleFilter === 'all' ? true : p.role === roleFilter))
       .filter((p) => {
-        if (!search.trim()) return true;
-        const q = search.toLowerCase();
+        if (roleFilter === 'owner') return p.roles.includes('PROPERTY_OWNER');
+        if (roleFilter === 'tenant') return p.roles.includes('TENANT_RESIDENT');
+        if (roleFilter === 'staff') return p.roles.some((r) => STAFF_ROLES.includes(r));
+        return true;
+      })
+      .filter((p) => (statusFilter === 'all' ? true : p.status === statusFilter))
+      .filter((p) => {
+        if (!q) return true;
         return (
-          p.fullName.toLowerCase().includes(q) ||
-          p.apartments.some((a) => a.toLowerCase().includes(q)) ||
-          p.email.toLowerCase().includes(q)
+          p.legalOriginalName.toLowerCase().includes(q) ||
+          (p.email ?? '').toLowerCase().includes(q) ||
+          (p.phone ?? '').toLowerCase().includes(q) ||
+          p.personId.toLowerCase().includes(q) ||
+          p.apartments.some((a) => a.apartmentId.toLowerCase().includes(q))
         );
       });
-  }, [people, roleFilter, search]);
+  }, [people, roleFilter, statusFilter, search]);
 
-  const activePerson = people.find((p) => p.id === selectedId) ?? filtered[0] ?? people[0];
+  const activePerson = useMemo(() => {
+    if (filtered.length === 0) return null;
+    return filtered.find((p) => p.personId === selectedId) ?? filtered[0];
+  }, [filtered, selectedId]);
 
-  const handleAdd = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!fullName.trim()) return;
-    addPerson({
-      fullName: fullName.trim(),
-      role,
-      apartmentId,
-      phone: phone.trim() || undefined,
-      email: email.trim() || undefined,
-    });
-    setFullName('');
-    setPhone('');
-    setEmail('');
-    setAddOpen(false);
+  useEffect(() => {
+    if (activePerson) {
+      setDraftRoles(activePerson.roles);
+    } else {
+      setDraftRoles([]);
+    }
+    setRolesError(null);
+    setApartmentsError(null);
+    setSecurityError(null);
+  }, [activePerson?.personId, activePerson?.roles]);
+
+  const rolesDirty = useMemo(() => {
+    if (!activePerson) return false;
+    const a = [...activePerson.roles].sort().join(',');
+    const b = [...draftRoles].sort().join(',');
+    return a !== b;
+  }, [activePerson, draftRoles]);
+
+  const toggleDraftRole = (role: SystemRole) => {
+    setRolesError(null);
+    setDraftRoles((prev) =>
+      prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]
+    );
   };
 
-  const getRoleText = (p: (typeof people)[number]) =>
-    p.apartments.length > 1 && p.role === 'owner'
-      ? format(t.domain.personRoleMultiOwner, { count: formatNumber(p.apartments.length) })
-      : tDomain('personRole', p.role);
+  const toggleCreateRole = (role: SystemRole) => {
+    setCreateError(null);
+    setCreateRoles((prev) =>
+      prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]
+    );
+  };
+
+  const handleSaveRoles = async () => {
+    if (!activePerson) return;
+    if (draftRoles.length === 0) {
+      setRolesError(t.management.residents.validationRoleRequired);
+      return;
+    }
+
+    setRolesSaving(true);
+    setRolesError(null);
+    try {
+      const res = await setAdminPersonRoles(activePerson.personId, draftRoles);
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setRolesError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      showToast(t.management.residents.rolesSavedToast);
+      await loadDirectory({ silent: true, selectPersonId: activePerson.personId });
+    } catch {
+      setRolesError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setRolesSaving(false);
+    }
+  };
+
+  const handleLinkApartment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePerson) return;
+    if (!linkAptId) {
+      setApartmentsError(t.management.residents.validationApartmentRequired);
+      return;
+    }
+
+    setLinkSaving(true);
+    setApartmentsError(null);
+    try {
+      const res = await linkAdminPersonApartment(activePerson.personId, {
+        apartmentId: linkAptId,
+        relationshipType: linkRelType,
+        isPrimaryContact: linkPrimary,
+        canViewFinances: linkFinance,
+      });
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setApartmentsError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      setLinkPrimary(false);
+      setLinkFinance(false);
+      showToast(t.management.residents.apartmentLinkedToast);
+      await loadDirectory({ silent: true, selectPersonId: activePerson.personId });
+    } catch {
+      setApartmentsError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setLinkSaving(false);
+    }
+  };
+
+  const handleUnlinkApartment = async (relationshipId: string) => {
+    if (!activePerson) return;
+    setApartmentActionKey(`unlink:${relationshipId}`);
+    setApartmentsError(null);
+    try {
+      const res = await unlinkAdminPersonApartment(activePerson.personId, relationshipId);
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setApartmentsError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      showToast(t.management.residents.apartmentUnlinkedToast);
+      await loadDirectory({ silent: true, selectPersonId: activePerson.personId });
+    } catch {
+      setApartmentsError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setApartmentActionKey(null);
+    }
+  };
+
+  const handleToggleFinance = async (apartmentId: string, nextCanViewFinances: boolean) => {
+    if (!activePerson) return;
+    setApartmentActionKey(`fin:${apartmentId}`);
+    setApartmentsError(null);
+    try {
+      const res = await setAdminFinanceAccess(
+        apartmentId,
+        activePerson.personId,
+        nextCanViewFinances
+      );
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setApartmentsError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      showToast(t.management.residents.financeUpdatedToast);
+      await loadDirectory({ silent: true, selectPersonId: activePerson.personId });
+    } catch {
+      setApartmentsError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setApartmentActionKey(null);
+    }
+  };
+
+  const handleStatusChange = async (nextStatus: 'suspended' | 'active') => {
+    if (!activePerson) return;
+    setSecurityBusy('status');
+    setSecurityError(null);
+    try {
+      const res = await setAdminPersonStatus(activePerson.personId, nextStatus);
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setSecurityError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      if (nextStatus === 'suspended') {
+        showToast(
+          format(t.management.residents.statusSuspendedToast, {
+            count: formatNumber(res.data.revokedSessionsCount),
+          })
+        );
+      } else {
+        showToast(t.management.residents.statusReactivatedToast);
+      }
+      await loadDirectory({ silent: true, selectPersonId: activePerson.personId });
+    } catch {
+      setSecurityError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setSecurityBusy(null);
+    }
+  };
+
+  const handleRevokeSessions = async () => {
+    if (!activePerson) return;
+    setSecurityBusy('sessions');
+    setSecurityError(null);
+    try {
+      const res = await revokeAdminPersonSessions(activePerson.personId);
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setSecurityError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      showToast(
+        format(t.management.residents.sessionsRevokedToast, {
+          count: formatNumber(res.data.revokedCount),
+        })
+      );
+    } catch {
+      setSecurityError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setSecurityBusy(null);
+    }
+  };
+
+  const handleIssueToken = async (actionType: 'activation' | 'recovery') => {
+    if (!activePerson) return;
+    setSecurityBusy(`token:${actionType}`);
+    setSecurityError(null);
+    setTokenCopied(false);
+    setTokenModalError(null);
+    try {
+      const res = await issueAdminActionToken(activePerson.personId, actionType);
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setSecurityError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      setIssuedToken(res.data);
+    } catch {
+      setSecurityError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setSecurityBusy(null);
+    }
+  };
+
+  const handleCopyToken = async () => {
+    if (!issuedToken) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(issuedToken.token);
+      }
+      setTokenCopied(true);
+      showToast(t.management.residents.tokenCopiedToast);
+    } catch {
+      setTokenModalError(t.management.residents.errorCodes.NETWORK_ERROR);
+    }
+  };
+
+  const handleRevokeToken = async () => {
+    if (!issuedToken) return;
+    setTokenRevoking(true);
+    setTokenModalError(null);
+    try {
+      const res = await revokeAdminActionToken(issuedToken.tokenId);
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setTokenModalError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      setIssuedToken(null);
+      showToast(t.management.residents.tokenRevokedToast);
+    } catch {
+      setTokenModalError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setTokenRevoking(false);
+    }
+  };
+
+  const handleCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = createName.trim();
+    const trimmedEmail = createEmail.trim();
+    if (!trimmedName || !trimmedEmail || !trimmedEmail.includes('@') || createRoles.length === 0) {
+      setCreateError(t.management.residents.validationNameEmailRole);
+      return;
+    }
+    if (attachInitialApt && !createAptId) {
+      setCreateError(t.management.residents.validationApartmentRequired);
+      return;
+    }
+
+    setCreateSubmitting(true);
+    setCreateError(null);
+    try {
+      const res = await createAdminPerson({
+        legalOriginalName: trimmedName,
+        email: trimmedEmail,
+        phone: createPhone.trim() || undefined,
+        preferredLanguage: createLang,
+        roles: createRoles,
+        apartments: attachInitialApt
+          ? [
+              {
+                apartmentId: createAptId,
+                relationshipType: createRelType,
+                isPrimaryContact: createPrimary,
+                canViewFinances: createFinance,
+              },
+            ]
+          : undefined,
+      });
+
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setCreateError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+
+      setAddOpen(false);
+      setCreateName('');
+      setCreateEmail('');
+      setCreatePhone('');
+      setCreateLang('ru');
+      setCreateRoles(['TENANT_RESIDENT']);
+      setAttachInitialApt(false);
+      setCreatePrimary(false);
+      setCreateFinance(false);
+      setCreateError(null);
+      showToast(t.toasts.personAdded);
+      await loadDirectory({ silent: true, selectPersonId: res.data.personId });
+    } catch {
+      setCreateError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setCreateSubmitting(false);
+    }
+  };
+
+  const formatRolesSummary = (roles: SystemRole[]) =>
+    roles.map((r) => t.management.residents.systemRoleLabels[r]).join(', ');
+
+  const statusColorClass = (status: AdminPersonStatus) => {
+    if (status === 'active') return 'text-success';
+    if (status === 'suspended') return 'text-danger';
+    return 'text-warning-text';
+  };
+
+  const hasActiveFilters = Boolean(search.trim() || roleFilter !== 'all' || statusFilter !== 'all');
 
   return (
-    <div className="space-y-5 min-w-0">
+    <div className="space-y-5 min-w-0" data-testid="residents-management-root">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold text-primary break-words">{t.management.residents.title}</h1>
-          <p className="text-xs text-on-surface-muted mt-0.5">{t.management.residents.subtitle}</p>
+          <h1 className="abr1-page-title font-bold text-primary break-words">
+            {t.management.residents.title}
+          </h1>
+          <p className="text-xs text-on-surface-muted mt-0.5 break-words">
+            {t.management.residents.subtitle}
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setAddOpen(true)}
-          className="self-start px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          {t.management.residents.addBtn}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void loadDirectory({ silent: true })}
+            disabled={loading || refreshing}
+            className="px-3.5 py-2.5 rounded-xl border border-outline bg-surface-card hover:bg-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 abr1-touch-chip"
+            data-testid="residents-refresh-btn"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            {t.management.residents.refreshBtn}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setCreateError(null);
+              setAddOpen(true);
+            }}
+            className="px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 abr1-touch-chip"
+            data-testid="residents-add-btn"
+          >
+            <Plus className="w-4 h-4" />
+            {t.management.residents.addBtn}
+          </button>
+        </div>
       </div>
 
       {/* Filters */}
-      <div className="bg-surface-card border border-outline rounded-2xl p-4 flex flex-wrap items-center gap-3 min-w-0">
-        <div className="relative w-full sm:flex-1 min-w-0 sm:min-w-[200px]">
-          <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={t.management.residents.searchPlaceholder}
-            className="w-full min-w-0 ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary"
-          />
+      <div className="bg-surface-card border border-outline rounded-2xl p-4 space-y-3 min-w-0">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <div className="relative w-full sm:flex-1 min-w-0 sm:min-w-[200px]">
+            <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-3 md:top-2.5" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t.management.residents.searchPlaceholder}
+              className="w-full min-w-0 ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary abr1-touch-chip"
+              data-testid="residents-search-input"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | AdminPersonStatus)}
+            aria-label={t.management.residents.portalAccessLabel}
+            className="w-full sm:w-auto min-w-0 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary abr1-touch-chip"
+            data-testid="residents-status-filter"
+          >
+            <option value="all">{t.management.residents.statusAll}</option>
+            <option value="active">{t.management.residents.statusActive}</option>
+            <option value="invited">{t.management.residents.statusInvited}</option>
+            <option value="suspended">{t.management.residents.statusSuspended}</option>
+          </select>
         </div>
-        <div className="flex flex-wrap gap-1.5 w-full sm:w-auto">
+
+        <div className="flex flex-wrap gap-1.5 w-full">
           {(
             [
               { id: 'all', label: t.management.residents.tabAll },
               { id: 'owner', label: t.management.residents.tabOwners },
               { id: 'tenant', label: t.management.residents.tabTenants },
+              { id: 'staff', label: t.management.residents.tabStaff },
             ] as const
           ).map((r) => (
             <button
               key={r.id}
               type="button"
               onClick={() => setRoleFilter(r.id)}
-              className={`px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer abr1-touch-chip ${
                 roleFilter === r.id
                   ? 'bg-primary text-on-primary'
-                  : 'bg-surface border border-outline text-on-surface-muted'
+                  : 'bg-surface border border-outline text-on-surface-muted hover:text-primary'
               }`}
+              data-testid={`residents-tab-${r.id}`}
             >
               {r.label}
             </button>
@@ -109,196 +648,731 @@ export function ResidentsManagement() {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
-        {/* Directory List */}
-        <div className="lg:col-span-7 min-w-0 bg-surface-card border border-outline rounded-2xl divide-y divide-outline overflow-hidden">
-          {filtered.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => setSelectedId(p.id)}
-              className={`w-full p-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-start transition-colors cursor-pointer min-w-0 ${
-                activePerson?.id === p.id ? 'bg-accent-surface/50' : 'hover:bg-surface/60'
-              }`}
-            >
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-bold text-primary break-words">{p.fullName}</div>
-                <div className="text-xs text-on-surface-muted mt-0.5 tabular-nums break-words">
-                  {getRoleText(p)} · {t.common.aptShort}{' '}
-                  <bdi dir="ltr">{p.apartments.join(', ')}</bdi> · <bdi dir="ltr">{p.phone}</bdi>
-                </div>
-              </div>
-              <span
-                className={`text-xs font-semibold shrink-0 ${
-                  p.portalActive ? 'text-success' : p.status === 'Приостановлен' ? 'text-danger' : 'text-warning-text'
-                }`}
-              >
-                {tDomain('personStatus', p.status)}
-              </span>
-            </button>
-          ))}
+      {/* Loading / Error / Content */}
+      {loading ? (
+        <div
+          className="bg-surface-card border border-outline rounded-2xl p-8 flex items-center justify-center gap-2.5 text-xs text-on-surface-muted"
+          data-testid="residents-loading-state"
+        >
+          <Loader2 className="w-4 h-4 animate-spin text-secondary shrink-0" />
+          <span>{t.management.residents.loadingList}</span>
         </div>
-
-        {/* Detail Inspector */}
-        {activePerson && (
-          <div className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-4 h-fit">
+      ) : loadError ? (
+        <div
+          className="bg-danger-surface border border-danger/30 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+          role="alert"
+          data-testid="residents-error-state"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertCircle className="w-4 h-4 text-danger shrink-0 mt-0.5" />
             <div className="min-w-0">
-              <div className="text-xs text-on-surface-muted">{getRoleText(activePerson)}</div>
-              <h2 className="text-lg font-bold text-primary mt-0.5 break-words">{activePerson.fullName}</h2>
-            </div>
-
-            <dl className="space-y-2.5 text-xs pt-3 border-t border-outline min-w-0">
-              <div className="flex flex-wrap justify-between gap-2 min-w-0">
-                <dt className="text-on-surface-muted">{t.management.residents.apartmentsLabel}</dt>
-                <dd className="font-bold text-primary tabular-nums min-w-0 break-words text-end">
-                  <bdi dir="ltr">
-                    {activePerson.apartments.map((aptId, i) => (
-                      <button
-                        key={aptId}
-                        type="button"
-                        onClick={() => {
-                          setSelectedAdminApartmentId(aptId);
-                          setManagementRoute('apartment-details');
-                        }}
-                        className="text-secondary hover:underline cursor-pointer"
-                      >
-                        {i > 0 ? ', ' : ''}
-                        {aptId}
-                      </button>
-                    ))}
-                  </bdi>
-                </dd>
+              <div className="text-xs font-bold text-danger">
+                {t.management.residents.loadErrorTitle}
               </div>
-              <div className="flex flex-wrap justify-between gap-2 min-w-0">
-                <dt className="text-on-surface-muted">{t.management.residents.emailLabel}</dt>
-                <dd className="font-semibold text-primary min-w-0 break-all text-end">
-                  <bdi dir="ltr">{activePerson.email}</bdi>
-                </dd>
-              </div>
-              <div className="flex flex-wrap justify-between gap-2 min-w-0">
-                <dt className="text-on-surface-muted">{t.management.residents.phoneLabel}</dt>
-                <dd className="font-semibold text-primary tabular-nums min-w-0 break-all text-end">
-                  <bdi dir="ltr">{activePerson.phone}</bdi>
-                </dd>
-              </div>
-              <div className="flex flex-wrap justify-between gap-2 min-w-0">
-                <dt className="text-on-surface-muted">{t.management.residents.portalAccessLabel}</dt>
-                <dd className="font-semibold text-primary">
-                  {tDomain('personStatus', activePerson.status)}
-                </dd>
-              </div>
-            </dl>
-
-            <div className="pt-3 border-t border-outline">
-              <button
-                type="button"
-                onClick={() => togglePersonAccess(activePerson.id)}
-                className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer ${
-                  activePerson.portalActive
-                    ? 'bg-danger-surface text-danger hover:bg-danger hover:text-white'
-                    : 'bg-success-surface text-success hover:bg-success hover:text-white'
-                }`}
-              >
-                {activePerson.portalActive ? (
-                  <>
-                    <ShieldOff className="w-4 h-4" />
-                    {t.management.residents.suspendAccessBtn}
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="w-4 h-4" />
-                    {t.management.residents.activateAccessBtn}
-                  </>
-                )}
-              </button>
+              <div className="text-xs text-danger/90 mt-0.5 break-words">{loadError}</div>
             </div>
           </div>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={() => void loadDirectory()}
+            className="self-start sm:self-center px-3.5 py-2 rounded-xl bg-surface-card border border-danger/40 text-xs font-semibold text-danger hover:bg-danger hover:text-white cursor-pointer abr1-touch-chip shrink-0"
+            data-testid="residents-retry-btn"
+          >
+            {t.management.residents.refreshBtn}
+          </button>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div
+          className="bg-surface-card border border-outline rounded-2xl p-8 text-center space-y-3"
+          data-testid="residents-empty-state"
+        >
+          <div className="text-sm font-bold text-primary">{t.management.residents.emptyTitle}</div>
+          <p className="text-xs text-on-surface-muted max-w-md mx-auto">
+            {t.management.residents.emptySub}
+          </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setRoleFilter('all');
+                setStatusFilter('all');
+              }}
+              className="px-4 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary hover:bg-accent-surface cursor-pointer abr1-touch-chip"
+              data-testid="residents-reset-filters-btn"
+            >
+              {t.management.residents.resetFiltersBtn}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
+          {/* Directory List */}
+          <div
+            className="lg:col-span-7 min-w-0 bg-surface-card border border-outline rounded-2xl divide-y divide-outline overflow-hidden h-fit"
+            data-testid="residents-list"
+          >
+            {filtered.map((p) => {
+              const aptText =
+                p.apartments.length > 0
+                  ? p.apartments.map((a) => a.apartmentId).join(', ')
+                  : t.management.residents.noApartments;
+              const isSelected = activePerson?.personId === p.personId;
+              return (
+                <button
+                  key={p.personId}
+                  type="button"
+                  onClick={() => setSelectedId(p.personId)}
+                  className={`w-full p-4 flex flex-wrap items-start justify-between gap-2 sm:gap-3 text-start transition-colors cursor-pointer min-w-0 ${
+                    isSelected ? 'bg-accent-surface/50' : 'hover:bg-surface/60'
+                  }`}
+                  data-testid={`resident-row-${p.personId}`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="text-sm font-bold text-primary break-words">
+                      {p.legalOriginalName}
+                    </div>
+                    <div className="text-xs text-on-surface-muted break-words">
+                      {formatRolesSummary(p.roles)}
+                    </div>
+                    <div className="text-[11px] text-on-surface-muted tabular-nums break-words">
+                      <bdi dir="ltr">{aptText}</bdi> ·{' '}
+                      <bdi dir="ltr">{p.email || t.management.residents.noEmail}</bdi>
+                    </div>
+                  </div>
+                  <span
+                    className={`text-xs font-semibold shrink-0 ${statusColorClass(p.status)}`}
+                    data-testid={`resident-status-${p.personId}`}
+                  >
+                    {t.management.residents.statusLabels[p.status]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-      {/* Add Person Modal */}
+          {/* Detail Inspector */}
+          {activePerson && (
+            <div
+              className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-5 h-fit"
+              data-testid="resident-inspector"
+            >
+              <div className="min-w-0">
+                <div className="text-xs text-on-surface-muted break-words">
+                  {formatRolesSummary(activePerson.roles)}
+                </div>
+                <h2 className="text-lg font-bold text-primary mt-0.5 break-words">
+                  {activePerson.legalOriginalName}
+                </h2>
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                  <span className={`font-semibold ${statusColorClass(activePerson.status)}`}>
+                    {t.management.residents.statusLabels[activePerson.status]}
+                  </span>
+                  <span className="text-on-surface-muted">·</span>
+                  <span className="text-on-surface-muted tabular-nums">
+                    <bdi dir="ltr">{activePerson.personId}</bdi>
+                  </span>
+                </div>
+              </div>
+
+              <dl className="space-y-2.5 text-xs pt-3 border-t border-outline min-w-0">
+                <div className="flex flex-wrap justify-between gap-2 min-w-0">
+                  <dt className="text-on-surface-muted">{t.management.residents.emailLabel}</dt>
+                  <dd className="font-semibold text-primary min-w-0 break-all text-end">
+                    <bdi dir="ltr">{activePerson.email || t.management.residents.noEmail}</bdi>
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2 min-w-0">
+                  <dt className="text-on-surface-muted">{t.management.residents.phoneLabel}</dt>
+                  <dd className="font-semibold text-primary tabular-nums min-w-0 break-all text-end">
+                    <bdi dir="ltr">{activePerson.phone || t.management.residents.noPhone}</bdi>
+                  </dd>
+                </div>
+                <div className="flex flex-wrap justify-between gap-2 min-w-0">
+                  <dt className="text-on-surface-muted">{t.management.residents.languageLabel}</dt>
+                  <dd className="font-semibold text-primary text-end">
+                    {TRANSLATIONS[activePerson.preferredLanguage]?.label ??
+                      activePerson.preferredLanguage}
+                  </dd>
+                </div>
+              </dl>
+
+              {/* System Roles Section */}
+              <div className="pt-4 border-t border-outline space-y-3 min-w-0">
+                <div className="text-xs font-bold text-primary">
+                  {t.management.residents.rolesSectionTitle}
+                </div>
+                <div className="grid grid-cols-1 gap-1.5 min-w-0">
+                  {ALL_SYSTEM_ROLES.map((role) => {
+                    const checked = draftRoles.includes(role);
+                    return (
+                      <label
+                        key={role}
+                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface/30 cursor-pointer min-h-[44px] min-w-0"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDraftRole(role)}
+                          className="w-4 h-4 accent-primary shrink-0"
+                          data-testid={`inspector-role-checkbox-${role}`}
+                        />
+                        <span className="text-xs font-medium text-primary break-words min-w-0">
+                          {t.management.residents.systemRoleLabels[role]}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                {rolesError && (
+                  <div
+                    className="p-2.5 rounded-xl bg-danger-surface text-danger text-xs break-words"
+                    role="alert"
+                    data-testid="inspector-roles-error"
+                  >
+                    {rolesError}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void handleSaveRoles()}
+                  disabled={rolesSaving || !rolesDirty}
+                  className="w-full py-2.5 px-4 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-50 min-h-[44px]"
+                  data-testid="inspector-save-roles-btn"
+                >
+                  {rolesSaving
+                    ? t.management.residents.savingLabel
+                    : t.management.residents.saveRolesBtn}
+                </button>
+              </div>
+
+              {/* Linked Apartments Section */}
+              <div className="pt-4 border-t border-outline space-y-3 min-w-0">
+                <div className="text-xs font-bold text-primary">
+                  {t.management.residents.apartmentsLabel}
+                </div>
+
+                {activePerson.apartments.length === 0 ? (
+                  <p className="text-xs text-on-surface-muted" data-testid="inspector-no-apartments">
+                    {t.management.residents.noApartments}
+                  </p>
+                ) : (
+                  <div className="space-y-2.5 min-w-0">
+                    {activePerson.apartments.map((link) => {
+                      const finBusy = apartmentActionKey === `fin:${link.apartmentId}`;
+                      const unlinkBusy = apartmentActionKey === `unlink:${link.relationshipId}`;
+                      return (
+                        <div
+                          key={link.relationshipId}
+                          className="p-3 rounded-xl border border-outline bg-surface space-y-2 min-w-0"
+                          data-testid={`inspector-apt-link-${link.apartmentId}`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedAdminApartmentId(link.apartmentId);
+                                setManagementRoute('apartment-details');
+                              }}
+                              className="text-xs font-bold text-secondary hover:underline cursor-pointer tabular-nums"
+                            >
+                              <bdi dir="ltr">{link.apartmentId}</bdi>
+                            </button>
+                            <span className="text-[11px] text-on-surface-muted break-words">
+                              {t.management.residents.relationshipLabels[link.relationshipType]}
+                              {link.isPrimaryContact
+                                ? ` · ${t.management.residents.primaryContactLabel}`
+                                : ''}
+                            </span>
+                          </div>
+
+                          <div className="text-[11px] text-on-surface-muted">
+                            {link.canViewFinances
+                              ? t.management.residents.financeAllowed
+                              : t.management.residents.financeRestricted}
+                          </div>
+
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleToggleFinance(link.apartmentId, !link.canViewFinances)
+                              }
+                              disabled={Boolean(apartmentActionKey)}
+                              className="flex-1 min-w-[120px] px-3 py-2 rounded-xl border border-outline bg-surface-card hover:bg-accent-surface text-[11px] font-semibold text-primary cursor-pointer disabled:opacity-50 min-h-[44px]"
+                              data-testid={`toggle-finance-${link.apartmentId}`}
+                            >
+                              {finBusy
+                                ? t.management.residents.savingLabel
+                                : t.management.residents.toggleFinanceBtn}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleUnlinkApartment(link.relationshipId)}
+                              disabled={Boolean(apartmentActionKey)}
+                              className="px-3 py-2 rounded-xl border border-danger/30 bg-danger-surface/60 hover:bg-danger hover:text-white text-[11px] font-semibold text-danger inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 min-h-[44px]"
+                              data-testid={`unlink-apt-${link.apartmentId}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {unlinkBusy
+                                  ? t.management.residents.savingLabel
+                                  : t.management.residents.unlinkBtn}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {apartmentsError && (
+                  <div
+                    className="p-2.5 rounded-xl bg-danger-surface text-danger text-xs break-words"
+                    role="alert"
+                    data-testid="inspector-apartments-error"
+                  >
+                    {apartmentsError}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={handleLinkApartment}
+                  className="p-3 rounded-xl border border-outline bg-surface space-y-2.5 min-w-0"
+                  data-testid="inspector-link-apartment-form"
+                >
+                  <div className="text-xs font-semibold text-primary flex items-center gap-1.5">
+                    <Link2 className="w-3.5 h-3.5 text-secondary shrink-0" />
+                    <span>{t.management.residents.linkApartmentTitle}</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
+                    <select
+                      value={linkAptId}
+                      onChange={(e) => setLinkAptId(e.target.value)}
+                      aria-label={t.management.residents.apartmentLabel}
+                      className="w-full min-w-0 px-2.5 py-2 rounded-xl border border-outline bg-surface-card text-xs text-primary min-h-[44px]"
+                      data-testid="link-apartment-select"
+                    >
+                      {apartments.map((a) => (
+                        <option key={a.apartmentId} value={a.apartmentId}>
+                          {a.apartmentId}
+                          {a.layout ? ` (${a.layout})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={linkRelType}
+                      onChange={(e) => setLinkRelType(e.target.value as ApartmentRelationshipType)}
+                      aria-label={t.management.residents.relationshipTypeLabel}
+                      className="w-full min-w-0 px-2.5 py-2 rounded-xl border border-outline bg-surface-card text-xs text-primary min-h-[44px]"
+                      data-testid="link-relationship-select"
+                    >
+                      {ALL_RELATIONSHIP_TYPES.map((rt) => (
+                        <option key={rt} value={rt}>
+                          {t.management.residents.relationshipLabels[rt]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex flex-wrap gap-3 text-xs">
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer min-h-[36px]">
+                      <input
+                        type="checkbox"
+                        checked={linkPrimary}
+                        onChange={(e) => setLinkPrimary(e.target.checked)}
+                        className="w-4 h-4 accent-primary"
+                      />
+                      <span className="text-on-surface">
+                        {t.management.residents.primaryContactLabel}
+                      </span>
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer min-h-[36px]">
+                      <input
+                        type="checkbox"
+                        checked={linkFinance}
+                        onChange={(e) => setLinkFinance(e.target.checked)}
+                        className="w-4 h-4 accent-primary"
+                        data-testid="link-finance-checkbox"
+                      />
+                      <span className="text-on-surface">
+                        {t.management.residents.financeAccessLabel}
+                      </span>
+                    </label>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={linkSaving || apartments.length === 0}
+                    className="w-full py-2 px-3 rounded-xl border border-outline bg-surface-card hover:bg-primary hover:text-on-primary text-xs font-semibold text-primary cursor-pointer disabled:opacity-50 min-h-[44px]"
+                    data-testid="link-apartment-submit-btn"
+                  >
+                    {linkSaving
+                      ? t.management.residents.savingLabel
+                      : t.management.residents.linkApartmentBtn}
+                  </button>
+                </form>
+              </div>
+
+              {/* Security & Tokens Section */}
+              <div className="pt-4 border-t border-outline space-y-2.5 min-w-0">
+                <div className="text-xs font-bold text-primary">
+                  {t.management.residents.securityActionsTitle}
+                </div>
+
+                {securityError && (
+                  <div
+                    className="p-2.5 rounded-xl bg-danger-surface text-danger text-xs break-words"
+                    role="alert"
+                    data-testid="inspector-security-error"
+                  >
+                    {securityError}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={Boolean(securityBusy)}
+                  onClick={() =>
+                    void handleStatusChange(
+                      activePerson.status === 'suspended' ? 'active' : 'suspended'
+                    )
+                  }
+                  className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 min-h-[44px] ${
+                    activePerson.status === 'suspended'
+                      ? 'bg-success-surface text-success hover:bg-success hover:text-white'
+                      : 'bg-danger-surface text-danger hover:bg-danger hover:text-white'
+                  }`}
+                  data-testid="inspector-toggle-status-btn"
+                >
+                  {activePerson.status === 'suspended' ? (
+                    <>
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span>{t.management.residents.activateAccessBtn}</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldOff className="w-4 h-4 shrink-0" />
+                      <span>{t.management.residents.suspendAccessBtn}</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={Boolean(securityBusy)}
+                  onClick={() => void handleRevokeSessions()}
+                  className="w-full py-2.5 px-4 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 min-h-[44px]"
+                  data-testid="inspector-revoke-sessions-btn"
+                >
+                  <UserX className="w-4 h-4 shrink-0" />
+                  <span>{t.management.residents.revokeSessionsBtn}</span>
+                </button>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={Boolean(securityBusy) || activePerson.status === 'suspended'}
+                    onClick={() => void handleIssueToken('activation')}
+                    className="py-2.5 px-3 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed min-h-[44px]"
+                    data-testid="inspector-issue-activation-btn"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {t.management.residents.issueActivationTokenBtn}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={Boolean(securityBusy) || activePerson.status !== 'active'}
+                    onClick={() => void handleIssueToken('recovery')}
+                    className="py-2.5 px-3 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed min-h-[44px]"
+                    data-testid="inspector-issue-recovery-btn"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {t.management.residents.issueRecoveryTokenBtn}
+                    </span>
+                  </button>
+                </div>
+
+                {activePerson.status === 'suspended' ? (
+                  <p className="text-[11px] text-on-surface-muted break-words">
+                    {t.management.residents.suspendedTokenBlockedHint}
+                  </p>
+                ) : activePerson.status === 'invited' ? (
+                  <p className="text-[11px] text-on-surface-muted break-words">
+                    {t.management.residents.recoveryActiveOnlyHint}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Create User Modal */}
       <Modal
         open={addOpen}
-        onClose={() => setAddOpen(false)}
+        onClose={() => {
+          if (!createSubmitting) setAddOpen(false);
+        }}
         title={t.management.residents.addModalTitle}
       >
-        <form onSubmit={handleAdd} className="space-y-4">
+        <form onSubmit={handleCreateSubmit} className="space-y-4" data-testid="create-person-form">
+          {createError && (
+            <div
+              className="p-3 rounded-xl bg-danger-surface text-danger text-xs break-words"
+              role="alert"
+              data-testid="create-person-error"
+            >
+              {createError}
+            </div>
+          )}
+
           <div>
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.management.residents.fullNameLabel}
             </label>
             <input
               type="text"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              value={createName}
+              onChange={(e) => {
+                setCreateError(null);
+                setCreateName(e.target.value);
+              }}
               placeholder={t.management.residents.fullNamePlaceholder}
               className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              data-testid="create-person-name"
             />
           </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="min-w-0">
+            <div>
               <label className="block text-xs font-semibold text-on-surface mb-1">
-                {t.management.residents.roleLabel}
+                {t.management.residents.emailLabel}
               </label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value as 'owner' | 'tenant')}
-                className="w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
-              >
-                <option value="owner">{t.common.owner}</option>
-                <option value="tenant">{t.common.tenant}</option>
-              </select>
+              <input
+                type="email"
+                dir="ltr"
+                value={createEmail}
+                onChange={(e) => {
+                  setCreateError(null);
+                  setCreateEmail(e.target.value);
+                }}
+                placeholder={t.management.residents.emailPlaceholder}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start"
+                data-testid="create-person-email"
+              />
             </div>
-            <div className="min-w-0">
+            <div>
               <label className="block text-xs font-semibold text-on-surface mb-1">
-                {t.management.residents.apartmentLabel}
+                {t.management.residents.phoneLabel}
               </label>
-              <select
-                value={apartmentId}
-                onChange={(e) => setApartmentId(e.target.value)}
-                className="w-full min-w-0 max-w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
-              >
-                {apartments.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {format(t.management.residents.aptOption, { id: a.id, owner: a.ownerName })}
-                  </option>
-                ))}
-              </select>
+              <input
+                type="text"
+                dir="ltr"
+                value={createPhone}
+                onChange={(e) => setCreatePhone(e.target.value)}
+                placeholder={t.management.residents.phonePlaceholder}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start"
+                data-testid="create-person-phone"
+              />
             </div>
           </div>
+
           <div>
             <label className="block text-xs font-semibold text-on-surface mb-1">
-              {t.management.residents.phoneLabel}
+              {t.management.residents.languageLabel}
             </label>
-            <input
-              type="text"
-              dir="ltr"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder={t.management.residents.phonePlaceholder}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start"
-            />
+            <select
+              value={createLang}
+              onChange={(e) => setCreateLang(e.target.value as LanguageCode)}
+              className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              data-testid="create-person-lang"
+            >
+              {SUPPORTED_LANGUAGES.map((code) => (
+                <option key={code} value={code}>
+                  {TRANSLATIONS[code].label}
+                </option>
+              ))}
+            </select>
           </div>
+
           <div>
-            <label className="block text-xs font-semibold text-on-surface mb-1">
-              {t.management.residents.emailLabel}
-            </label>
-            <input
-              type="email"
-              dir="ltr"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder={t.management.residents.emailPlaceholder}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start"
-            />
+            <div className="text-xs font-semibold text-on-surface mb-1.5">
+              {t.management.residents.rolesSectionTitle}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              {ALL_SYSTEM_ROLES.map((role) => (
+                <label
+                  key={role}
+                  className="flex items-center gap-2 px-3 py-2 rounded-xl border border-outline bg-surface cursor-pointer min-h-[44px]"
+                >
+                  <input
+                    type="checkbox"
+                    checked={createRoles.includes(role)}
+                    onChange={() => toggleCreateRole(role)}
+                    className="w-4 h-4 accent-primary shrink-0"
+                    data-testid={`create-role-checkbox-${role}`}
+                  />
+                  <span className="text-xs text-primary break-words">
+                    {t.management.residents.systemRoleLabels[role]}
+                  </span>
+                </label>
+              ))}
+            </div>
           </div>
+
+          <div className="p-3 rounded-xl border border-outline bg-surface space-y-3">
+            <label className="flex items-center gap-2 cursor-pointer min-h-[36px]">
+              <input
+                type="checkbox"
+                checked={attachInitialApt}
+                onChange={(e) => setAttachInitialApt(e.target.checked)}
+                className="w-4 h-4 accent-primary"
+                data-testid="create-attach-apartment-checkbox"
+              />
+              <span className="text-xs font-semibold text-primary">
+                {t.management.residents.attachInitialApartmentLabel}
+              </span>
+            </label>
+
+            {attachInitialApt && (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    value={createAptId}
+                    onChange={(e) => setCreateAptId(e.target.value)}
+                    aria-label={t.management.residents.apartmentLabel}
+                    className="w-full px-3 py-2 rounded-xl border border-outline bg-surface-card text-xs text-primary min-h-[44px]"
+                    data-testid="create-person-apt"
+                  >
+                    {apartments.map((a) => (
+                      <option key={a.apartmentId} value={a.apartmentId}>
+                        {a.apartmentId}
+                        {a.layout ? ` (${a.layout})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={createRelType}
+                    onChange={(e) =>
+                      setCreateRelType(e.target.value as ApartmentRelationshipType)
+                    }
+                    aria-label={t.management.residents.relationshipTypeLabel}
+                    className="w-full px-3 py-2 rounded-xl border border-outline bg-surface-card text-xs text-primary min-h-[44px]"
+                    data-testid="create-person-rel"
+                  >
+                    {ALL_RELATIONSHIP_TYPES.map((rt) => (
+                      <option key={rt} value={rt}>
+                        {t.management.residents.relationshipLabels[rt]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex flex-wrap gap-3 text-xs">
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={createPrimary}
+                      onChange={(e) => setCreatePrimary(e.target.checked)}
+                      className="w-4 h-4 accent-primary"
+                    />
+                    <span>{t.management.residents.primaryContactLabel}</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={createFinance}
+                      onChange={(e) => setCreateFinance(e.target.checked)}
+                      className="w-4 h-4 accent-primary"
+                    />
+                    <span>{t.management.residents.financeAccessLabel}</span>
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+
           <button
             type="submit"
-            className="w-full py-2.5 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer"
+            disabled={createSubmitting}
+            className="w-full py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-50 min-h-[44px]"
+            data-testid="create-person-submit-btn"
           >
-            {t.management.residents.createInviteBtn}
+            {createSubmitting
+              ? t.management.residents.savingLabel
+              : t.management.residents.createInviteBtn}
           </button>
         </form>
+      </Modal>
+
+      {/* One-Time Token Modal */}
+      <Modal
+        open={Boolean(issuedToken)}
+        onClose={() => {
+          if (!tokenRevoking) setIssuedToken(null);
+        }}
+        title={t.management.residents.tokenModalTitle}
+      >
+        {issuedToken && (
+          <div className="space-y-4" data-testid="one-time-token-modal">
+            <div className="p-3 rounded-xl bg-warning-surface text-warning-text text-xs break-words">
+              {t.management.residents.tokenOneTimeWarning}
+            </div>
+
+            <div className="space-y-1.5 text-xs">
+              <div className="text-on-surface-muted">
+                {issuedToken.actionType === 'activation'
+                  ? t.management.residents.tokenActionActivation
+                  : t.management.residents.tokenActionRecovery}
+              </div>
+              <div
+                className="p-3 rounded-xl border border-outline bg-surface font-mono text-xs text-primary break-all select-all"
+                data-testid="issued-token-value"
+              >
+                <bdi dir="ltr">{issuedToken.token}</bdi>
+              </div>
+              <div className="text-[11px] text-on-surface-muted tabular-nums">
+                {t.management.residents.tokenExpiresLabel}:{' '}
+                <bdi dir="ltr">{formatDateTime(issuedToken.expiresAt)}</bdi>
+              </div>
+            </div>
+
+            {tokenModalError && (
+              <div className="p-2.5 rounded-xl bg-danger-surface text-danger text-xs break-words">
+                {tokenModalError}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyToken()}
+                className="flex-1 min-w-[140px] py-2.5 px-4 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer min-h-[44px]"
+                data-testid="copy-token-btn"
+              >
+                {tokenCopied ? (
+                  <Check className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Copy className="w-4 h-4 shrink-0" />
+                )}
+                <span>{t.management.residents.copyTokenBtn}</span>
+              </button>
+              <button
+                type="button"
+                disabled={tokenRevoking}
+                onClick={() => void handleRevokeToken()}
+                className="py-2.5 px-4 rounded-xl border border-danger/40 bg-danger-surface text-danger hover:bg-danger hover:text-white text-xs font-semibold cursor-pointer disabled:opacity-50 min-h-[44px]"
+                data-testid="revoke-token-btn"
+              >
+                {tokenRevoking
+                  ? t.management.residents.savingLabel
+                  : t.management.residents.revokeTokenBtn}
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

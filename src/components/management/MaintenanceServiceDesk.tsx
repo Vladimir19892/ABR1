@@ -9,6 +9,7 @@ import {
   ServiceDeskStaffMember,
   ServiceDeskStatus,
 } from '../../types/abr1';
+import { AdaptiveDataView } from '../common/AdaptiveDataView';
 import { ServiceDeskPriorityLabel, ServiceDeskStatusLabel } from '../common/StatusLabel';
 
 const CATEGORIES: ServiceDeskCategory[] = [
@@ -115,7 +116,7 @@ export function MaintenanceServiceDesk() {
     <div className="space-y-5 min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold text-primary">
+          <h1 className="abr1-page-title font-bold text-primary">
             {isManager ? t.serviceDesk.management.title : t.serviceDesk.management.staffTitle}
           </h1>
           <p className="text-xs text-on-surface-muted mt-0.5">
@@ -127,7 +128,7 @@ export function MaintenanceServiceDesk() {
           <button
             type="button"
             onClick={() => void refreshServiceDeskRequests()}
-            className="px-3 py-2 rounded-xl border border-outline bg-surface-card hover:bg-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+            className="px-3 py-2 rounded-xl border border-outline bg-surface-card hover:bg-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer abr1-touch-chip"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${serviceDeskLoading ? 'animate-spin' : ''}`} />
             {t.serviceDesk.resident.retryBtn}
@@ -137,7 +138,7 @@ export function MaintenanceServiceDesk() {
             <button
               type="button"
               onClick={() => setViewMode('kanban')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer abr1-touch-chip ${
                 viewMode === 'kanban' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'
               }`}
             >
@@ -147,7 +148,7 @@ export function MaintenanceServiceDesk() {
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer abr1-touch-chip ${
                 viewMode === 'table' ? 'bg-primary text-on-primary' : 'text-on-surface-muted'
               }`}
             >
@@ -314,64 +315,93 @@ export function MaintenanceServiceDesk() {
         </div>
       ) : (
         <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden min-w-0">
-          <div className="overflow-x-auto max-w-full">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="bg-surface border-b border-outline text-on-surface-muted text-start">
-                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colCode}</th>
-                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colLocation}</th>
-                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colTitle}</th>
-                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colCategory}</th>
-                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colPriority}</th>
-                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colAssignee}</th>
-                  <th className="py-3 px-4 font-semibold text-start">{t.serviceDesk.management.colStatus}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline">
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-8 text-center text-on-surface-muted">
-                      {t.serviceDesk.management.noRequests}
-                    </td>
-                  </tr>
-                ) : (
-                  filtered.map((r) => (
-                    <tr
-                      key={r.id}
-                      onClick={() => openDetails(r.id)}
-                      className="hover:bg-surface/60 cursor-pointer"
-                    >
-                      <td className="py-3 px-4 font-bold text-secondary tabular-nums whitespace-nowrap">
-                        <bdi dir="ltr">{r.requestCode}</bdi>
-                      </td>
-                      <td className="py-3 px-4 font-bold text-primary whitespace-nowrap">
-                        {r.apartmentId ? (
-                          <>
-                            {t.common.aptShort} <bdi dir="ltr">{r.apartmentId}</bdi>
-                          </>
-                        ) : (
-                          t.serviceDesk.locations[r.locationArea]
-                        )}
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-primary">{r.title}</td>
-                      <td className="py-3 px-4 text-on-surface-muted">
-                        {t.serviceDesk.categories[r.category]}
-                      </td>
-                      <td className="py-3 px-4">
-                        <ServiceDeskPriorityLabel priority={r.priority} />
-                      </td>
-                      <td className="py-3 px-4 text-on-surface">
-                        {r.assignedName ?? t.serviceDesk.resident.unassignedLabel}
-                      </td>
-                      <td className="py-3 px-4">
-                        <ServiceDeskStatusLabel status={r.status} />
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <AdaptiveDataView
+            items={filtered}
+            getRowKey={(r) => r.id}
+            onRowClick={(r) => openDetails(r.id)}
+            ariaLabel={t.serviceDesk.management.tableView}
+            emptyState={
+              <div className="py-8 text-center text-xs text-on-surface-muted">
+                {t.serviceDesk.management.noRequests}
+              </div>
+            }
+            columns={[
+              {
+                key: 'code',
+                header: t.serviceDesk.management.colCode,
+                cellClassName: 'font-bold text-secondary tabular-nums whitespace-nowrap',
+                render: (r) => <bdi dir="ltr">{r.requestCode}</bdi>,
+              },
+              {
+                key: 'location',
+                header: t.serviceDesk.management.colLocation,
+                cellClassName: 'font-bold text-primary whitespace-nowrap',
+                render: (r) =>
+                  r.apartmentId ? (
+                    <>
+                      {t.common.aptShort} <bdi dir="ltr">{r.apartmentId}</bdi>
+                    </>
+                  ) : (
+                    t.serviceDesk.locations[r.locationArea]
+                  ),
+              },
+              {
+                key: 'title',
+                header: t.serviceDesk.management.colTitle,
+                cellClassName: 'font-semibold text-primary',
+                render: (r) => r.title,
+              },
+              {
+                key: 'category',
+                header: t.serviceDesk.management.colCategory,
+                cellClassName: 'text-on-surface-muted',
+                render: (r) => t.serviceDesk.categories[r.category],
+              },
+              {
+                key: 'priority',
+                header: t.serviceDesk.management.colPriority,
+                render: (r) => <ServiceDeskPriorityLabel priority={r.priority} />,
+              },
+              {
+                key: 'assignee',
+                header: t.serviceDesk.management.colAssignee,
+                cellClassName: 'text-on-surface',
+                render: (r) => r.assignedName ?? t.serviceDesk.resident.unassignedLabel,
+              },
+              {
+                key: 'status',
+                header: t.serviceDesk.management.colStatus,
+                render: (r) => <ServiceDeskStatusLabel status={r.status} />,
+              },
+            ]}
+            renderMobileCard={(r) => (
+              <div className="space-y-2 text-xs min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-secondary tabular-nums">
+                    <bdi dir="ltr">{r.requestCode}</bdi>
+                  </span>
+                  <ServiceDeskStatusLabel status={r.status} />
+                </div>
+                <div className="text-sm font-bold text-primary break-words">{r.title}</div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-muted">
+                  <span>
+                    {r.apartmentId ? (
+                      <>
+                        {t.common.aptShort} <bdi dir="ltr">{r.apartmentId}</bdi>
+                      </>
+                    ) : (
+                      t.serviceDesk.locations[r.locationArea]
+                    )}{' '}
+                    · {t.serviceDesk.categories[r.category]}
+                  </span>
+                  <ServiceDeskPriorityLabel priority={r.priority} />
+                </div>
+                <div className="text-[11px] text-on-surface-muted truncate">
+                  {r.assignedName ?? t.serviceDesk.resident.unassignedLabel}
+                </div>
+              </div>
+            )}
+          />
         </div>
       )}
     </div>

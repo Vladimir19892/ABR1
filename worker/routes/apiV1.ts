@@ -3,13 +3,17 @@ import type { Env, RequestContext } from '../types';
 import {
   handleAdminAuditLog,
   handleAdminCreatePerson,
+  handleAdminGetSettings,
   handleAdminIssueActionToken,
+  handleAdminListApartments,
   handleAdminListPeople,
   handleAdminRemoveApartmentLink,
   handleAdminRevokeActionToken,
   handleAdminRevokePersonSessions,
   handleAdminSetFinanceAccess,
+  handleAdminSetPersonStatus,
   handleAdminSetRoles,
+  handleAdminUpdateSettings,
   handleAdminUpsertApartmentLink,
 } from './admin';
 import {
@@ -22,8 +26,23 @@ import {
   handleGetMe,
   handleRecovery,
 } from './auth';
-// TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE
-import { handleDevMasterEmergencyAccess } from '../security/devMasterEmergency';
+import {
+  handleFinanceApartmentDetail,
+  handleFinanceApartmentsList,
+  handleFinanceBulkCharges,
+  handleFinanceCreateCharge,
+  handleFinanceCreateExpense,
+  handleFinanceLedger,
+  handleFinancePaymentInstructions,
+  handleFinanceRecordDebtReminder,
+  handleFinanceRecordPayment,
+  handleFinanceReportExport,
+  handleFinanceReverseExpense,
+  handleFinanceReversePayment,
+  handleFinanceSummary,
+  handleFinanceTransactionDetail,
+  handleFinanceVoidCharge,
+} from './finances';
 import { handleHealthCheck } from './health';
 import {
   handleDeleteAttachment,
@@ -62,11 +81,78 @@ export async function routeApiV1(
   if (path === '/api/v1/auth/change-password') return handleChangePassword(request, env, ctx);
   if (path === '/api/v1/auth/activate') return handleActivateAccount(request, env, ctx);
   if (path === '/api/v1/auth/recovery') return handleRecovery(request, env, ctx);
-  // TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE
-  if (path === '/api/v1/auth/dev-master-emergency') {
-    return handleDevMasterEmergencyAccess(request, env, ctx);
-  }
   if (path === '/api/v1/me') return handleGetMe(request, env, ctx);
+
+  // Phase 2: Finance Ledger endpoints
+  if (path === '/api/v1/finances/summary') {
+    return handleFinanceSummary(request, env, ctx);
+  }
+  if (path === '/api/v1/finances/payment-instructions') {
+    return handleFinancePaymentInstructions(request, env, ctx);
+  }
+  if (path === '/api/v1/finances/apartments') {
+    return handleFinanceApartmentsList(request, env, ctx);
+  }
+  const financeAptMatch = path.match(/^\/api\/v1\/finances\/apartments\/([A-Za-z0-9-]+)$/);
+  if (financeAptMatch) {
+    return handleFinanceApartmentDetail(request, env, ctx, financeAptMatch[1]);
+  }
+  if (path === '/api/v1/finances/ledger') {
+    return handleFinanceLedger(request, env, ctx);
+  }
+  const financeTxDetailMatch = path.match(/^\/api\/v1\/finances\/transactions\/([^/]+)\/([^/]+)$/);
+  if (financeTxDetailMatch) {
+    return handleFinanceTransactionDetail(
+      request,
+      env,
+      ctx,
+      decodeURIComponent(financeTxDetailMatch[1]),
+      decodeURIComponent(financeTxDetailMatch[2])
+    );
+  }
+  if (path === '/api/v1/finances/reports/export') {
+    return handleFinanceReportExport(request, env, ctx);
+  }
+  if (path === '/api/v1/finances/charges/bulk') {
+    return handleFinanceBulkCharges(request, env, ctx);
+  }
+  const financeChargeVoidMatch = path.match(/^\/api\/v1\/finances\/charges\/([^/]+)\/void$/);
+  if (financeChargeVoidMatch) {
+    return handleFinanceVoidCharge(request, env, ctx, decodeURIComponent(financeChargeVoidMatch[1]));
+  }
+  if (path === '/api/v1/finances/charges') {
+    return handleFinanceCreateCharge(request, env, ctx);
+  }
+  const financePayReverseMatch = path.match(/^\/api\/v1\/finances\/payments\/([^/]+)\/reverse$/);
+  if (financePayReverseMatch) {
+    return handleFinanceReversePayment(
+      request,
+      env,
+      ctx,
+      decodeURIComponent(financePayReverseMatch[1])
+    );
+  }
+  if (path === '/api/v1/finances/payments') {
+    return handleFinanceRecordPayment(request, env, ctx);
+  }
+  const financeExpenseReverseMatch = path.match(/^\/api\/v1\/finances\/expenses\/([^/]+)\/reverse$/);
+  if (financeExpenseReverseMatch) {
+    return handleFinanceReverseExpense(
+      request,
+      env,
+      ctx,
+      decodeURIComponent(financeExpenseReverseMatch[1])
+    );
+  }
+  if (path === '/api/v1/finances/expenses') {
+    return handleFinanceCreateExpense(request, env, ctx);
+  }
+  const financeRemindMatch = path.match(
+    /^\/api\/v1\/finances\/debts\/([A-Za-z0-9-]+)\/remind$/
+  );
+  if (financeRemindMatch) {
+    return handleFinanceRecordDebtReminder(request, env, ctx, financeRemindMatch[1]);
+  }
 
   // Stage 3: Service Desk endpoints
   if (path === '/api/v1/service-desk/feed') {
@@ -229,6 +315,11 @@ export async function routeApiV1(
     );
   }
 
+  const statusMatch = path.match(/^\/api\/v1\/admin\/people\/([^/]+)\/status$/);
+  if (statusMatch) {
+    return handleAdminSetPersonStatus(request, env, ctx, decodeURIComponent(statusMatch[1]));
+  }
+
   const rolesMatch = path.match(/^\/api\/v1\/admin\/people\/([^/]+)\/roles$/);
   if (rolesMatch) {
     return handleAdminSetRoles(request, env, ctx, decodeURIComponent(rolesMatch[1]));
@@ -282,6 +373,24 @@ export async function routeApiV1(
       env,
       ctx,
       decodeURIComponent(revokeSessionsMatch[1])
+    );
+  }
+
+  if (path === '/api/v1/admin/apartments') {
+    return handleAdminListApartments(request, env, ctx);
+  }
+
+  if (path === '/api/v1/admin/settings') {
+    if (request.method === 'GET') return handleAdminGetSettings(request, env, ctx);
+    if (request.method === 'PATCH') return handleAdminUpdateSettings(request, env, ctx);
+    return jsonError(
+      405,
+      'METHOD_NOT_ALLOWED',
+      `Method ${request.method} is not allowed.`,
+      env,
+      ctx,
+      undefined,
+      { allow: 'GET, PATCH' }
     );
   }
 

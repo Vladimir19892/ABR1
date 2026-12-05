@@ -114,7 +114,7 @@ export function ResidentProfile() {
   return (
     <div className="max-w-3xl mx-auto space-y-5 min-w-0">
       <div className="min-w-0">
-        <h1 className="text-xl font-bold text-primary break-words">{t.profile.title}</h1>
+        <h1 className="abr1-page-title font-bold text-primary break-words">{t.profile.title}</h1>
         <p className="text-xs text-on-surface-muted mt-0.5">{t.profile.subtitle}</p>
       </div>
 
@@ -144,7 +144,7 @@ export function ResidentProfile() {
             setPhone(displayPhone);
             setEditOpen(true);
           }}
-          className="self-start sm:self-center px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          className="self-start sm:self-center px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0 abr1-touch-chip"
         >
           <Edit3 className="w-3.5 h-3.5" />
           {t.profile.editBtn}
@@ -202,7 +202,7 @@ export function ResidentProfile() {
           value={lang}
           onChange={(e) => setLanguage(e.target.value as LanguageCode)}
           aria-label={t.common.languageAria}
-          className="w-full sm:w-auto max-w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary focus:outline-none focus:border-accent"
+          className="w-full sm:w-auto max-w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary focus:outline-none focus:border-accent abr1-touch-chip"
         >
           {SUPPORTED_LANGUAGES.map((code) => (
             <option key={code} value={code}>
@@ -277,7 +277,7 @@ export function ResidentProfile() {
               setPassError('');
               setPasswordOpen(true);
             }}
-            className="px-4 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-2 cursor-pointer abr1-touch-chip"
           >
             <KeyRound className="w-4 h-4 text-secondary" />
             {t.profile.changePasswordBtn}
@@ -287,7 +287,7 @@ export function ResidentProfile() {
             <button
               type="button"
               onClick={() => setPortalMode('management')}
-              className="px-4 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-2 cursor-pointer"
+              className="px-4 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-2 cursor-pointer abr1-touch-chip"
             >
               <Building2 className="w-4 h-4 text-accent" />
               {t.profile.goManagementBtn}
@@ -298,7 +298,7 @@ export function ResidentProfile() {
         <button
           type="button"
           onClick={() => setSignOutOpen(true)}
-          className="px-4 py-2.5 rounded-xl bg-danger-surface text-danger hover:bg-danger hover:text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+          className="px-4 py-2.5 rounded-xl bg-danger-surface text-danger hover:bg-danger hover:text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer abr1-touch-chip"
         >
           <LogOut className="w-4 h-4 rtl:rotate-180" />
           {t.profile.signOutBtn}

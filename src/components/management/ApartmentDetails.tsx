@@ -1,8 +1,28 @@
-import { useState } from 'react';
-import { ArrowLeft, CreditCard, Edit3 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertCircle, ArrowLeft, CreditCard, Edit3, Loader2, RotateCcw } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
+import {
+  listAdminApartments,
+  type AdminApartmentOption,
+} from '../../services/adminApi';
+import {
+  createFinanceIdempotencyKey,
+  getFinanceApartmentDetail,
+  getFinanceApartments,
+  recordFinancePayment,
+  reverseFinancePayment,
+  voidFinanceCharge,
+} from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
-import { OccupancyStatus } from '../../types/abr1';
+import {
+  FinanceApartmentDetailResponse,
+  FinanceApartmentLedgerRow,
+  FinanceApartmentSummaryItem,
+  FinanceCurrency,
+  FinancePaymentMethod,
+  OccupancyStatus,
+} from '../../types/abr1';
+import { AdaptiveDataView } from '../common/AdaptiveDataView';
 import { Modal } from '../common/Modal';
 import { ServiceDeskStatusLabel } from '../common/StatusLabel';
 import { getCurrentPeriodKey } from '../../utils/formatters';
@@ -13,11 +33,40 @@ const OCCUPANCY_OPTIONS: OccupancyStatus[] = [
   'Свободна',
 ];
 
-const PAYMENT_METHODS = ['Банковский перевод', 'Наличные'] as const;
+const DEMO_PAYMENT_METHODS = ['Банковский перевод', 'Наличные'] as const;
+const API_CURRENCIES: FinanceCurrency[] = ['TRY', 'EUR', 'GBP'];
+const API_METHODS: FinancePaymentMethod[] = ['bank_transfer', 'cash', 'card', 'other'];
+
+function getIstanbulTodayIsoClient(): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Istanbul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const map: Record<string, string> = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  return `${map.year ?? '2026'}-${map.month ?? '12'}-${map.day ?? '05'}`;
+}
+
+function computeTryPreview(amountStr: string, currency: FinanceCurrency, rateStr: string): number | null {
+  const amt = Number(amountStr.replace(',', '.').trim());
+  if (!Number.isFinite(amt) || amt <= 0) return null;
+  if (currency === 'TRY') return Math.round(amt * 100) / 100;
+  const rate = Number(rateStr.replace(',', '.').trim());
+  if (!Number.isFinite(rate) || rate <= 0) return null;
+  return Math.round(amt * rate * 100) / 100;
+}
 
 export function ApartmentDetails() {
   const {
     apartments,
+    authUser,
+    financeVersion,
+    bumpFinanceVersion,
+    handleApiUnauthorized,
     selectedAdminApartmentId,
     transactions,
     people,
@@ -28,12 +77,15 @@ export function ApartmentDetails() {
     setSelectedRequestId,
     updateApartmentOccupancy,
     recordPayment,
+    showToast,
   } = useAbr1();
 
   const {
     t,
     format,
     formatMoney,
+    formatMinorMoney,
+    formatRate,
     formatDate,
     formatDateTime,
     formatMonthYear,
@@ -43,14 +95,175 @@ export function ApartmentDetails() {
     localizeDoc,
   } = useTranslation();
 
+  const isManager = Boolean(authUser?.roles.includes('MANAGER'));
+  const isFinanceStaff = Boolean(
+    authUser && (authUser.roles.includes('MANAGER') || authUser.roles.includes('ACCOUNTANT'))
+  );
   const apt = apartments.find((a) => a.id === selectedAdminApartmentId) ?? apartments[0];
+
+  const [d1Apartments, setD1Apartments] = useState<AdminApartmentOption[]>([]);
+  const [d1Loading, setD1Loading] = useState<boolean>(isManager);
+  const [d1Error, setD1Error] = useState<string | null>(null);
+
+  const [financeDetail, setFinanceDetail] = useState<FinanceApartmentDetailResponse | null>(null);
+  const [financeAptSummary, setFinanceAptSummary] = useState<FinanceApartmentSummaryItem | null>(null);
+  const [financeLoading, setFinanceLoading] = useState<boolean>(isFinanceStaff);
+  const [financeError, setFinanceError] = useState<string | null>(null);
 
   const [tab, setTab] = useState<'overview' | 'finance' | 'people' | 'requests' | 'docs'>('overview');
   const [editOccOpen, setEditOccOpen] = useState(false);
   const [occValue, setOccValue] = useState<OccupancyStatus>(apt.occupancy);
+
+  // Payment Modal State
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState('2400');
-  const [payMethod, setPayMethod] = useState('Банковский перевод');
+  const [payCurrency, setPayCurrency] = useState<FinanceCurrency>('TRY');
+  const [payExchangeRate, setPayExchangeRate] = useState('');
+  const [payDate, setPayDate] = useState<string>(() => getIstanbulTodayIsoClient());
+  const [payPeriodKey, setPayPeriodKey] = useState<string>(() => getCurrentPeriodKey());
+  const [payApiMethod, setPayApiMethod] = useState<FinancePaymentMethod>('bank_transfer');
+  const [payDemoMethod, setPayDemoMethod] = useState('Банковский перевод');
+  const [payComment, setPayComment] = useState('');
+  const [payIdemKey, setPayIdemKey] = useState<string>(() => createFinanceIdempotencyKey());
+  const [paySubmitting, setPaySubmitting] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
+
+  // Void / Reverse Correction modal (MANAGER ONLY)
+  const [correctionTarget, setCorrectionTarget] = useState<FinanceApartmentLedgerRow | null>(null);
+  const [correctionReason, setCorrectionReason] = useState('');
+  const [correctionIdemKey, setCorrectionIdemKey] = useState<string>(() => createFinanceIdempotencyKey());
+  const [correctionSubmitting, setCorrectionSubmitting] = useState(false);
+  const [correctionError, setCorrectionError] = useState<string | null>(null);
+
+  const mapFinanceError = useCallback(
+    (code: string | undefined, fallbackMessage?: string): string => {
+      const dict = t.management.finances.errors;
+      if (code && code in dict) {
+        return dict[code as keyof typeof dict];
+      }
+      return fallbackMessage || dict.GENERIC;
+    },
+    [t.management.finances.errors]
+  );
+
+  const loadApartmentData = useCallback(async () => {
+    if (!isManager) {
+      setD1Loading(false);
+      setD1Error(null);
+      return;
+    }
+    setD1Loading(true);
+    setD1Error(null);
+    try {
+      const res = await listAdminApartments();
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setD1Error(
+          t.management.residents.errorCodes[res.code] ??
+            res.message ??
+            t.management.aptDetails.peopleLoadError
+        );
+        return;
+      }
+      setD1Apartments(res.data.apartments);
+    } catch {
+      setD1Error(t.management.aptDetails.peopleLoadError);
+    } finally {
+      setD1Loading(false);
+    }
+  }, [handleApiUnauthorized, isManager, t]);
+
+  const loadFinanceData = useCallback(async () => {
+    if (!isFinanceStaff) {
+      setFinanceLoading(false);
+      setFinanceError(null);
+      return;
+    }
+    setFinanceLoading(true);
+    setFinanceError(null);
+    try {
+      const [detailRes, listRes] = await Promise.all([
+        getFinanceApartmentDetail(apt.id),
+        getFinanceApartments(),
+      ]);
+
+      if (!detailRes.ok) {
+        if (detailRes.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setFinanceError(detailRes.message || t.management.aptDetails.financeLoadError);
+        return;
+      }
+
+      if (!listRes.ok && listRes.status === 401) {
+        handleApiUnauthorized();
+        return;
+      }
+
+      setFinanceDetail(detailRes.data);
+      if (listRes.ok) {
+        setFinanceAptSummary(
+          listRes.data.apartments.find((a) => a.apartmentId === apt.id) ?? null
+        );
+      }
+    } catch {
+      setFinanceError(t.management.aptDetails.financeLoadError);
+    } finally {
+      setFinanceLoading(false);
+    }
+  }, [apt.id, handleApiUnauthorized, isFinanceStaff, t.management.aptDetails.financeLoadError]);
+
+  useEffect(() => {
+    void loadApartmentData();
+  }, [loadApartmentData]);
+
+  useEffect(() => {
+    void loadFinanceData();
+  }, [loadFinanceData, financeVersion]);
+
+  const d1Apt = isManager ? d1Apartments.find((a) => a.apartmentId === apt.id) ?? null : null;
+  const d1People = d1Apt?.people ?? [];
+
+  const displayBlock = financeDetail?.apartment.block ?? d1Apt?.block ?? apt.block;
+  const displayFloor = financeDetail?.apartment.floor ?? d1Apt?.floor ?? apt.floor;
+  const displayLayout = financeDetail?.apartment.layout ?? d1Apt?.layout ?? apt.layout;
+
+  const d1Owners = d1People.filter(
+    (p) => p.relationshipType === 'owner' || p.relationshipType === 'co_owner'
+  );
+  const d1Occupants = d1People.filter(
+    (p) => p.relationshipType === 'tenant' || p.relationshipType === 'family_member'
+  );
+
+  const ownerDisplay = isManager
+    ? d1Apt
+      ? d1Owners.length > 0
+        ? d1Owners.map((p) => p.legalOriginalName).join(', ')
+        : t.management.aptDetails.noLinkedOwner
+      : financeAptSummary?.ownerName || t.management.aptDetails.noLinkedOwner
+    : isFinanceStaff
+    ? financeAptSummary?.ownerName || t.management.aptDetails.noLinkedOwner
+    : apt.ownerName;
+
+  const residentDisplay = isManager
+    ? d1Occupants.length > 0
+      ? d1Occupants.map((p) => p.legalOriginalName).join(', ')
+      : apt.occupancy === 'Свободна'
+      ? tDomain('occupancy', 'Свободна')
+      : d1Owners.length > 0
+      ? ownerDisplay
+      : t.management.aptDetails.noLinkedOwner
+    : isFinanceStaff
+    ? financeAptSummary?.occupantName || ownerDisplay
+    : apt.tenantName === 'Пустует'
+    ? tDomain('occupancy', 'Свободна')
+    : apt.tenantName === 'Собственник'
+    ? t.common.owner
+    : apt.tenantName;
 
   const aptTxs = transactions.filter((item) => item.apartmentId === apt.id);
   const aptPeople = people.filter((p) => p.apartments.includes(apt.id));
@@ -58,11 +271,13 @@ export function ApartmentDetails() {
     ? serviceDeskRequests.filter((r) => r.apartmentId === apt.id)
     : [];
   const aptDocs = documents.filter(
-    (d) => d.visibility === 'Все жильцы' || d.visibility === 'Собственники' || d.visibility === `Блок ${apt.block}`
+    (d) =>
+      d.visibility === 'Все жильцы' ||
+      d.visibility === 'Собственники' ||
+      d.visibility === `Блок ${displayBlock}`
   );
 
-  // Build chronological running balance for Financial History
-  const ledgerRows = (() => {
+  const fallbackLedgerRows = (() => {
     const sorted = [...aptTxs].reverse();
     let running = 0;
     return sorted
@@ -77,20 +292,179 @@ export function ApartmentDetails() {
       .reverse();
   })();
 
+  const financeApt = financeDetail?.apartment ?? null;
+  const tariffDisplay = financeApt ? financeApt.defaultAidatKurus / 100 : apt.monthlyAidat;
+  const chargedYearDisplay = financeApt ? financeApt.chargedYearKurus / 100 : apt.charged2026;
+  const paidYearDisplay = financeApt ? financeApt.paidYearKurus / 100 : apt.paid2026;
+  const balanceDisplay = financeApt ? financeApt.balanceKurus / 100 : apt.balance;
+  const paidThroughDisplay = financeApt
+    ? financeApt.lastPaymentDate
+      ? formatDate(financeApt.lastPaymentDate)
+      : '—'
+    : formatDate(apt.paidThrough);
+
   const yearFormatted = formatNumber(2026, { useGrouping: false });
-  const residentDisplay =
-    apt.tenantName === 'Пустует'
-      ? tDomain('occupancy', 'Свободна')
-      : apt.tenantName === 'Собственник'
-      ? t.common.owner
-      : apt.tenantName;
+  const payTryPreview = useMemo(
+    () => computeTryPreview(payAmount, payCurrency, payExchangeRate),
+    [payAmount, payCurrency, payExchangeRate]
+  );
+
+  const openQuickPaymentModal = () => {
+    setPayError(null);
+    setPayIdemKey(createFinanceIdempotencyKey());
+    if (financeApt && financeApt.defaultAidatKurus > 0) {
+      setPayAmount(String(financeApt.defaultAidatKurus / 100));
+    } else {
+      setPayAmount(String(apt.monthlyAidat));
+    }
+    setPayOpen(true);
+  };
+
+  const handleQuickPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isFinanceStaff) {
+      const amt = Number(payAmount);
+      if (!amt || amt <= 0) return;
+      recordPayment({
+        apartmentId: apt.id,
+        amount: amt,
+        method: payDemoMethod,
+        periodKey: payPeriodKey,
+        periodLabel: formatMonthYear(payPeriodKey),
+      });
+      setPayOpen(false);
+      return;
+    }
+
+    setPayError(null);
+    const amt = Number(payAmount.replace(',', '.'));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setPayError(t.management.finances.errors.VALIDATION_ERROR);
+      return;
+    }
+    if (payCurrency !== 'TRY') {
+      const rateNum = Number(payExchangeRate.replace(',', '.'));
+      if (!Number.isFinite(rateNum) || rateNum <= 0) {
+        setPayError(t.management.finances.errors.INVALID_EXCHANGE_RATE);
+        return;
+      }
+    }
+
+    setPaySubmitting(true);
+    try {
+      const res = await recordFinancePayment({
+        idempotencyKey: payIdemKey,
+        apartmentId: apt.id,
+        paymentDate: payDate,
+        periodKey: payPeriodKey,
+        method: payApiMethod,
+        currency: payCurrency,
+        exchangeRate: payCurrency === 'TRY' ? undefined : payExchangeRate.trim(),
+        amount: payAmount.trim(),
+        comment: payComment.trim() || undefined,
+      });
+
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        if (res.code === 'FINANCE_CONFLICT') void loadFinanceData();
+        setPayError(mapFinanceError(res.code, res.message));
+        return;
+      }
+
+      setPayOpen(false);
+      setPayComment('');
+      setPayExchangeRate('');
+      setPayCurrency('TRY');
+      setPayIdemKey(createFinanceIdempotencyKey());
+      showToast(
+        format(t.management.finances.toasts.paymentSaved, {
+          code: res.data.receiptCode,
+          apt: res.data.apartmentId,
+        })
+      );
+      bumpFinanceVersion();
+    } catch {
+      setPayError(t.management.finances.errors.NETWORK_ERROR);
+    } finally {
+      setPaySubmitting(false);
+    }
+  };
+
+  const handleConfirmCorrection = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!correctionTarget || !isManager) return;
+
+    const trimmedReason = correctionReason.trim();
+    if (trimmedReason.length < 3) {
+      setCorrectionError(t.management.finances.errors.VALIDATION_ERROR);
+      return;
+    }
+
+    setCorrectionSubmitting(true);
+    setCorrectionError(null);
+    try {
+      if (correctionTarget.entryType === 'charge') {
+        const res = await voidFinanceCharge(correctionTarget.id, {
+          idempotencyKey: correctionIdemKey,
+          reason: trimmedReason,
+        });
+        if (!res.ok) {
+          if (res.status === 401) {
+            handleApiUnauthorized();
+            return;
+          }
+          if (res.code === 'FINANCE_CONFLICT') void loadFinanceData();
+          setCorrectionError(mapFinanceError(res.code, res.message));
+          return;
+        }
+        showToast(format(t.management.finances.toasts.chargeVoided, { code: res.data.chargeCode }));
+      } else {
+        const res = await reverseFinancePayment(correctionTarget.id, {
+          idempotencyKey: correctionIdemKey,
+          reason: trimmedReason,
+        });
+        if (!res.ok) {
+          if (res.status === 401) {
+            handleApiUnauthorized();
+            return;
+          }
+          if (res.code === 'FINANCE_CONFLICT') void loadFinanceData();
+          setCorrectionError(mapFinanceError(res.code, res.message));
+          return;
+        }
+        showToast(format(t.management.finances.toasts.paymentReversed, { code: res.data.receiptCode }));
+      }
+
+      setCorrectionTarget(null);
+      setCorrectionReason('');
+      setCorrectionIdemKey(createFinanceIdempotencyKey());
+      bumpFinanceVersion();
+    } catch {
+      setCorrectionError(t.management.finances.errors.NETWORK_ERROR);
+    } finally {
+      setCorrectionSubmitting(false);
+    }
+  };
+
+  const getApiRowOperationTitle = (row: FinanceApartmentLedgerRow) => {
+    if (row.entryType === 'payment') {
+      return `${t.management.finances.typePayment} · ${formatMonthYear(row.periodKey)}`;
+    }
+    if (row.kind === 'charge') {
+      return `${t.management.finances.chargeKinds.monthly_aidat} · ${formatMonthYear(row.periodKey)}`;
+    }
+    return row.title;
+  };
 
   return (
-    <div className="space-y-5 min-w-0">
+    <div className="space-y-5 min-w-0" data-testid="apartment-details-root">
       <button
         type="button"
         onClick={() => setManagementRoute('apartments')}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer min-h-[44px]"
       >
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
         {t.management.aptDetails.backToList}
@@ -102,13 +476,13 @@ export function ApartmentDetails() {
           <div className="min-w-0">
             <div className="text-xs text-on-surface-muted tabular-nums">
               {format(t.management.aptDetails.metaLine, {
-                block: apt.block,
-                floor: formatNumber(apt.floor),
-                layout: apt.layout,
+                block: displayBlock,
+                floor: formatNumber(displayFloor),
+                layout: displayLayout,
               })}
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-primary mt-0.5 tabular-nums break-words">
-              {format(t.management.aptDetails.titleLine, { apt: apt.id, owner: apt.ownerName })}
+            <h1 className="abr1-page-title font-bold text-primary mt-0.5 tabular-nums break-words">
+              {format(t.management.aptDetails.titleLine, { apt: apt.id, owner: ownerDisplay })}
             </h1>
             <p className="text-xs text-on-surface-muted mt-0.5">
               {format(t.management.aptDetails.statusLine, {
@@ -124,15 +498,15 @@ export function ApartmentDetails() {
                 setOccValue(apt.occupancy);
                 setEditOccOpen(true);
               }}
-              className="px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer abr1-touch-chip"
             >
               <Edit3 className="w-3.5 h-3.5" />
               {t.management.aptDetails.occupancyBtn}
             </button>
             <button
               type="button"
-              onClick={() => setPayOpen(true)}
-              className="px-4 py-2 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={openQuickPaymentModal}
+              className="px-4 py-2 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer abr1-touch-chip"
             >
               <CreditCard className="w-3.5 h-3.5" />
               {t.management.aptDetails.recordPaymentBtn}
@@ -144,7 +518,7 @@ export function ApartmentDetails() {
           <div>
             <div className="text-xs text-on-surface-muted">{t.management.aptDetails.tariffLabel}</div>
             <div className="text-base font-bold text-primary mt-0.5 tabular-nums">
-              <bdi dir="ltr">{formatMoney(apt.monthlyAidat)}</bdi>
+              <bdi dir="ltr">{formatMoney(tariffDisplay)}</bdi>
             </div>
           </div>
           <div>
@@ -152,7 +526,7 @@ export function ApartmentDetails() {
               {format(t.management.aptDetails.chargedLabel, { year: yearFormatted })}
             </div>
             <div className="text-base font-bold text-primary mt-0.5 tabular-nums">
-              <bdi dir="ltr">{formatMoney(apt.charged2026)}</bdi>
+              <bdi dir="ltr">{formatMoney(chargedYearDisplay)}</bdi>
             </div>
           </div>
           <div>
@@ -160,17 +534,17 @@ export function ApartmentDetails() {
               {format(t.management.aptDetails.paidLabel, { year: yearFormatted })}
             </div>
             <div className="text-base font-bold text-success mt-0.5 tabular-nums">
-              <bdi dir="ltr">{formatMoney(apt.paid2026)}</bdi>
+              <bdi dir="ltr">{formatMoney(paidYearDisplay)}</bdi>
             </div>
           </div>
           <div>
             <div className="text-xs text-on-surface-muted">{t.management.aptDetails.balanceLabel}</div>
             <div
               className={`text-base font-bold mt-0.5 tabular-nums ${
-                apt.balance > 0 ? 'text-danger' : apt.balance < 0 ? 'text-accent' : 'text-success'
+                balanceDisplay > 0 ? 'text-danger' : balanceDisplay < 0 ? 'text-accent' : 'text-success'
               }`}
             >
-              <bdi dir="ltr">{formatMoney(apt.balance)}</bdi>
+              <bdi dir="ltr">{formatMoney(balanceDisplay)}</bdi>
             </div>
           </div>
         </div>
@@ -194,7 +568,8 @@ export function ApartmentDetails() {
             key={item.id}
             type="button"
             onClick={() => setTab(item.id)}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+            data-testid={`apt-tab-${item.id}`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer abr1-touch-chip ${
               tab === item.id
                 ? 'bg-primary text-on-primary'
                 : 'bg-surface-card border border-outline text-on-surface-muted hover:text-primary'
@@ -209,17 +584,15 @@ export function ApartmentDetails() {
         <div className="bg-surface-card border border-outline rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
           <div>
             <div className="text-on-surface-muted">{t.management.aptDetails.ownerLabel}</div>
-            <div className="font-bold text-primary text-sm mt-0.5">{apt.ownerName}</div>
+            <div className="font-bold text-primary text-sm mt-0.5 break-words">{ownerDisplay}</div>
           </div>
           <div>
             <div className="text-on-surface-muted">{t.management.aptDetails.residentLabel}</div>
-            <div className="font-bold text-primary text-sm mt-0.5">{residentDisplay}</div>
+            <div className="font-bold text-primary text-sm mt-0.5 break-words">{residentDisplay}</div>
           </div>
           <div>
             <div className="text-on-surface-muted">{t.management.aptDetails.paidThroughLabel}</div>
-            <div className="font-semibold text-primary mt-0.5 tabular-nums">
-              {formatDate(apt.paidThrough)}
-            </div>
+            <div className="font-semibold text-primary mt-0.5 tabular-nums">{paidThroughDisplay}</div>
           </div>
           <div>
             <div className="text-on-surface-muted">{t.management.aptDetails.nextChargeLabel}</div>
@@ -231,64 +604,415 @@ export function ApartmentDetails() {
       )}
 
       {tab === 'finance' && (
-        <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden">
-          {ledgerRows.length === 0 ? (
-            <div className="p-6 text-center text-xs text-on-surface-muted">
-              {format(t.management.aptDetails.noLedgerRows, { apt: apt.id })}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="bg-surface text-on-surface-muted border-b border-outline">
-                    <th className="py-3 px-4 text-start font-semibold">{t.management.aptDetails.colDate}</th>
-                    <th className="py-3 px-4 text-start font-semibold">{t.management.aptDetails.colOperation}</th>
-                    <th className="py-3 px-4 text-start font-semibold">{t.management.aptDetails.colMethod}</th>
-                    <th className="py-3 px-4 text-end font-semibold">{t.management.aptDetails.colAmount}</th>
-                    <th className="py-3 px-4 text-end font-semibold">
-                      {t.management.aptDetails.colRunningBalance}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline">
-                  {ledgerRows.map((row) => {
-                    const rowLoc = localizeTx(row);
-                    return (
-                      <tr key={row.id}>
-                        <td className="py-3 px-4 tabular-nums text-on-surface-muted">
-                          {formatDate(row.date)}
-                        </td>
-                        <td className="py-3 px-4 font-semibold text-primary">{rowLoc.title}</td>
-                        <td className="py-3 px-4 text-on-surface-muted">{rowLoc.method}</td>
-                        <td
-                          className={`py-3 px-4 text-end font-bold tabular-nums ${
-                            row.kind === 'payment' ? 'text-success' : 'text-primary'
+        <div className="bg-surface-card border border-outline rounded-2xl overflow-hidden min-w-0">
+          {isFinanceStaff ? (
+            financeLoading && !financeDetail ? (
+              <div className="p-6 flex items-center justify-center gap-2 text-xs text-on-surface-muted">
+                <Loader2 className="w-4 h-4 animate-spin text-secondary shrink-0" />
+                <span>{t.management.aptDetails.financeLoading}</span>
+              </div>
+            ) : financeError ? (
+              <div
+                className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-danger-surface/60 text-danger text-xs"
+                role="alert"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="break-words">{financeError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadFinanceData()}
+                  className="self-start sm:self-center px-3.5 py-2 rounded-xl bg-surface-card border border-danger/30 font-semibold text-danger cursor-pointer abr1-touch-chip shrink-0"
+                >
+                  {t.management.finances.retryBtn}
+                </button>
+              </div>
+            ) : (
+              <AdaptiveDataView
+                items={financeDetail?.ledger ?? []}
+                getRowKey={(row) => `${row.entryType}-${row.id}`}
+                ariaLabel={t.management.aptDetails.tabs.finance}
+                emptyState={
+                  <div className="p-6 text-center text-xs text-on-surface-muted">
+                    {format(t.management.aptDetails.noLedgerRows, { apt: apt.id })}
+                  </div>
+                }
+                columns={[
+                  {
+                    key: 'date',
+                    header: t.management.aptDetails.colDate,
+                    cellClassName: 'tabular-nums text-on-surface-muted',
+                    render: (row) => (
+                      <div>
+                        <div>{formatDate(row.date)}</div>
+                        <div className="text-[10px] font-mono text-on-surface-muted">
+                          <bdi dir="ltr">{row.code}</bdi>
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'operation',
+                    header: t.management.aptDetails.colOperation,
+                    cellClassName: 'font-semibold text-primary',
+                    render: (row) => {
+                      const isInactive = row.status === 'voided' || row.status === 'reversed';
+                      const badgeKey =
+                        row.derivedState in t.management.finances.statusLabels
+                          ? (row.derivedState as keyof typeof t.management.finances.statusLabels)
+                          : (row.status as keyof typeof t.management.finances.statusLabels);
+                      return (
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={isInactive ? 'line-through text-on-surface-muted' : 'text-primary'}>
+                              {getApiRowOperationTitle(row)}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                isInactive
+                                  ? 'bg-danger-surface text-danger'
+                                  : row.derivedState === 'paid'
+                                  ? 'bg-success-surface text-success'
+                                  : 'bg-surface text-on-surface-muted border border-outline'
+                              }`}
+                            >
+                              {t.management.finances.statusLabels[badgeKey] ?? row.status}
+                            </span>
+                          </div>
+                          {row.originalCurrency !== 'TRY' && (
+                            <div className="text-[11px] font-normal text-on-surface-muted tabular-nums">
+                              <bdi dir="ltr">
+                                {format(t.payments.originalAndTry, {
+                                  original: formatMinorMoney(row.originalAmountMinor, row.originalCurrency),
+                                  rate: formatRate(row.exchangeRateMicros),
+                                  tryAmount: formatMinorMoney(row.amountTryKurus, 'TRY'),
+                                })}
+                              </bdi>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    },
+                  },
+                  {
+                    key: 'method',
+                    header: t.management.aptDetails.colMethod,
+                    cellClassName: 'text-on-surface-muted',
+                    render: (row) =>
+                      row.entryType === 'payment'
+                        ? t.management.finances.methods[row.method as FinancePaymentMethod] ?? row.method
+                        : t.management.finances.typeCharge,
+                  },
+                  {
+                    key: 'amount',
+                    header: t.management.aptDetails.colAmount,
+                    align: 'end',
+                    render: (row) => {
+                      const isInactive = row.status === 'voided' || row.status === 'reversed';
+                      const signed = row.entryType === 'payment' ? row.amountTryKurus : -row.amountTryKurus;
+                      return (
+                        <span
+                          className={`font-bold tabular-nums ${
+                            isInactive
+                              ? 'line-through text-on-surface-muted'
+                              : row.entryType === 'payment'
+                              ? 'text-success'
+                              : 'text-primary'
                           }`}
                         >
-                          <bdi dir="ltr">
-                            {formatMoney(row.kind === 'payment' ? row.amount : -row.amount, { signed: true })}
-                          </bdi>
-                        </td>
-                        <td className="py-3 px-4 text-end font-mono tabular-nums text-on-surface">
-                          <bdi dir="ltr">{formatMoney(row.runningBalance)}</bdi>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                          <bdi dir="ltr">{formatMinorMoney(signed, 'TRY', { signed: true })}</bdi>
+                        </span>
+                      );
+                    },
+                  },
+                  {
+                    key: 'balance',
+                    header: t.management.aptDetails.colRunningBalance,
+                    align: 'end',
+                    cellClassName: 'font-mono tabular-nums text-on-surface',
+                    render: (row) => <bdi dir="ltr">{formatMinorMoney(row.runningBalanceKurus, 'TRY')}</bdi>,
+                  },
+                  ...(isManager
+                    ? [
+                        {
+                          key: 'actions',
+                          header: '',
+                          align: 'end' as const,
+                          render: (row: FinanceApartmentLedgerRow) => {
+                            const canModify =
+                              (row.entryType === 'charge' && row.status === 'active') ||
+                              (row.entryType === 'payment' && row.status === 'posted');
+                            if (!canModify) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCorrectionTarget(row);
+                                  setCorrectionReason('');
+                                  setCorrectionError(null);
+                                  setCorrectionIdemKey(createFinanceIdempotencyKey());
+                                }}
+                                className="px-2.5 py-1 rounded-lg border border-outline bg-surface hover:bg-danger-surface text-[11px] font-semibold text-danger inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                {row.entryType === 'charge'
+                                  ? t.management.aptDetails.voidBtn
+                                  : t.management.aptDetails.reverseBtn}
+                              </button>
+                            );
+                          },
+                        },
+                      ]
+                    : []),
+                ]}
+                renderMobileCard={(row) => {
+                  const isInactive = row.status === 'voided' || row.status === 'reversed';
+                  const signed = row.entryType === 'payment' ? row.amountTryKurus : -row.amountTryKurus;
+                  const canModify =
+                    isManager &&
+                    ((row.entryType === 'charge' && row.status === 'active') ||
+                      (row.entryType === 'payment' && row.status === 'posted'));
+                  const methodLabel =
+                    row.entryType === 'payment'
+                      ? t.management.finances.methods[row.method as FinancePaymentMethod] ?? row.method
+                      : t.management.finances.typeCharge;
+                  return (
+                    <div className="space-y-2 text-xs min-w-0">
+                      <div className="flex items-start justify-between gap-3 min-w-0">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className={`font-semibold break-words ${isInactive ? 'line-through text-on-surface-muted' : 'text-primary'}`}>
+                            {getApiRowOperationTitle(row)}
+                          </div>
+                          <div className="text-[11px] text-on-surface-muted tabular-nums">
+                            <bdi dir="ltr">{row.code}</bdi> · {formatDate(row.date)} · {methodLabel}
+                          </div>
+                          {row.originalCurrency !== 'TRY' && (
+                            <div className="text-[11px] text-on-surface-muted tabular-nums">
+                              <bdi dir="ltr">
+                                {format(t.payments.originalAndTry, {
+                                  original: formatMinorMoney(row.originalAmountMinor, row.originalCurrency),
+                                  rate: formatRate(row.exchangeRateMicros),
+                                  tryAmount: formatMinorMoney(row.amountTryKurus, 'TRY'),
+                                })}
+                              </bdi>
+                            </div>
+                          )}
+                        </div>
+                        <div className="text-end shrink-0 space-y-0.5 tabular-nums">
+                          <div
+                            className={`text-sm font-bold ${
+                              isInactive
+                                ? 'line-through text-on-surface-muted'
+                                : row.entryType === 'payment'
+                                ? 'text-success'
+                                : 'text-primary'
+                            }`}
+                          >
+                            <bdi dir="ltr">{formatMinorMoney(signed, 'TRY', { signed: true })}</bdi>
+                          </div>
+                          <div className="text-[11px] font-mono text-on-surface-muted">
+                            <bdi dir="ltr">{formatMinorMoney(row.runningBalanceKurus, 'TRY')}</bdi>
+                          </div>
+                        </div>
+                      </div>
+                      {canModify && (
+                        <div className="flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCorrectionTarget(row);
+                              setCorrectionReason('');
+                              setCorrectionError(null);
+                              setCorrectionIdemKey(createFinanceIdempotencyKey());
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg border border-outline bg-surface hover:bg-danger-surface text-[11px] font-semibold text-danger inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            {row.entryType === 'charge'
+                              ? t.management.aptDetails.voidBtn
+                              : t.management.aptDetails.reverseBtn}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                }}
+              />
+            )
+          ) : (
+            <AdaptiveDataView
+              items={fallbackLedgerRows}
+              getRowKey={(row) => row.id}
+              ariaLabel={t.management.aptDetails.tabs.finance}
+              emptyState={
+                <div className="p-6 text-center text-xs text-on-surface-muted">
+                  {format(t.management.aptDetails.noLedgerRows, { apt: apt.id })}
+                </div>
+              }
+              columns={[
+                {
+                  key: 'date',
+                  header: t.management.aptDetails.colDate,
+                  cellClassName: 'tabular-nums text-on-surface-muted',
+                  render: (row) => formatDate(row.date),
+                },
+                {
+                  key: 'operation',
+                  header: t.management.aptDetails.colOperation,
+                  cellClassName: 'font-semibold text-primary',
+                  render: (row) => localizeTx(row).title,
+                },
+                {
+                  key: 'method',
+                  header: t.management.aptDetails.colMethod,
+                  cellClassName: 'text-on-surface-muted',
+                  render: (row) => localizeTx(row).method,
+                },
+                {
+                  key: 'amount',
+                  header: t.management.aptDetails.colAmount,
+                  align: 'end',
+                  render: (row) => (
+                    <span className={`font-bold tabular-nums ${row.kind === 'payment' ? 'text-success' : 'text-primary'}`}>
+                      <bdi dir="ltr">
+                        {formatMoney(row.kind === 'payment' ? row.amount : -row.amount, { signed: true })}
+                      </bdi>
+                    </span>
+                  ),
+                },
+                {
+                  key: 'balance',
+                  header: t.management.aptDetails.colRunningBalance,
+                  align: 'end',
+                  cellClassName: 'font-mono tabular-nums text-on-surface',
+                  render: (row) => <bdi dir="ltr">{formatMoney(row.runningBalance)}</bdi>,
+                },
+              ]}
+              renderMobileCard={(row) => {
+                const rowLoc = localizeTx(row);
+                return (
+                  <div className="flex items-start justify-between gap-3 text-xs min-w-0">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="font-semibold text-primary break-words">{rowLoc.title}</div>
+                      <div className="text-[11px] text-on-surface-muted tabular-nums">
+                        {formatDate(row.date)} · {rowLoc.method}
+                      </div>
+                    </div>
+                    <div className="text-end shrink-0 space-y-0.5 tabular-nums">
+                      <div className={`text-sm font-bold ${row.kind === 'payment' ? 'text-success' : 'text-primary'}`}>
+                        <bdi dir="ltr">
+                          {formatMoney(row.kind === 'payment' ? row.amount : -row.amount, { signed: true })}
+                        </bdi>
+                      </div>
+                      <div className="text-[11px] font-mono text-on-surface-muted">
+                        <bdi dir="ltr">{formatMoney(row.runningBalance)}</bdi>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }}
+            />
           )}
         </div>
       )}
 
       {tab === 'people' && (
-        <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline min-w-0">
-          {aptPeople.length === 0 ? (
+        <div
+          className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline min-w-0"
+          data-testid="apt-people-tab"
+        >
+          {isManager ? (
+            d1Loading ? (
+              <div
+                className="p-6 flex items-center justify-center gap-2 text-xs text-on-surface-muted"
+                data-testid="apt-people-loading"
+              >
+                <Loader2 className="w-4 h-4 animate-spin text-secondary shrink-0" />
+                <span>{t.management.aptDetails.peopleLoading}</span>
+              </div>
+            ) : d1Error ? (
+              <div
+                className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-danger-surface/60 text-danger text-xs"
+                role="alert"
+                data-testid="apt-people-error"
+              >
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="break-words">{d1Error}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadApartmentData()}
+                  data-testid="apt-people-retry-btn"
+                  className="self-start sm:self-center px-3.5 py-2 rounded-xl bg-surface-card border border-danger/30 font-semibold text-danger cursor-pointer abr1-touch-chip shrink-0"
+                >
+                  {t.management.settings.auditRetryBtn}
+                </button>
+              </div>
+            ) : d1People.length === 0 ? (
+              <div
+                className="p-6 text-center text-xs text-on-surface-muted"
+                data-testid="apt-people-empty"
+              >
+                {t.management.aptDetails.noLinkedPeople}
+              </div>
+            ) : (
+              d1People.map((p) => (
+                <div
+                  key={p.relationshipId}
+                  className="p-4 flex flex-wrap items-start justify-between gap-2 sm:gap-3 text-xs min-w-0"
+                  data-testid={`apt-person-row-${p.relationshipId}`}
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="font-bold text-primary text-sm break-words">
+                      {p.legalOriginalName}
+                    </div>
+                    <div className="text-on-surface-muted break-words">
+                      {t.management.residents.relationshipLabels[p.relationshipType]}
+                      {p.isPrimaryContact
+                        ? ` · ${t.management.residents.primaryContactLabel}`
+                        : ''}
+                      {' · '}
+                      <span className={p.canViewFinances ? 'text-accent font-semibold' : ''}>
+                        {p.canViewFinances
+                          ? t.management.residents.financeAllowed
+                          : t.management.residents.financeRestricted}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-on-surface-muted break-all">
+                      <bdi dir="ltr">{p.phone || t.management.residents.noPhone}</bdi>
+                      {' · '}
+                      <bdi dir="ltr">{p.email || t.management.residents.noEmail}</bdi>
+                    </div>
+                  </div>
+                  <span
+                    className={`font-semibold shrink-0 ${
+                      p.status === 'active'
+                        ? 'text-success'
+                        : p.status === 'suspended'
+                        ? 'text-danger'
+                        : 'text-warning-text'
+                    }`}
+                  >
+                    {t.management.residents.statusLabels[p.status]}
+                  </span>
+                </div>
+              ))
+            )
+          ) : isFinanceStaff ? (
             <div className="p-5 text-xs text-on-surface-muted">
-              {t.management.aptDetails.primaryOwnerFallback}{' '}
-              <span className="font-bold text-primary">{apt.ownerName}</span> (
-              {tDomain('occupancy', apt.occupancy)})
+              {format(t.management.aptDetails.primaryOwnerFallback, {
+                name: ownerDisplay,
+                occupancy: tDomain('occupancy', apt.occupancy),
+              })}
+            </div>
+          ) : aptPeople.length === 0 ? (
+            <div className="p-5 text-xs text-on-surface-muted">
+              {format(t.management.aptDetails.primaryOwnerFallback, {
+                name: apt.ownerName,
+                occupancy: tDomain('occupancy', apt.occupancy),
+              })}
             </div>
           ) : (
             aptPeople.map((p) => {
@@ -402,55 +1126,234 @@ export function ApartmentDetails() {
         onClose={() => setPayOpen(false)}
         title={format(t.management.aptDetails.payModalTitle, { apt: apt.id })}
       >
-        <div className="space-y-4">
-          <div>
-            <label className="block text-xs font-semibold text-on-surface mb-1">
-              {t.management.aptDetails.amountTryLabel}
-            </label>
-            <input
-              type="number"
-              dir="ltr"
-              value={payAmount}
-              onChange={(e) => setPayAmount(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-bold text-primary tabular-nums text-start"
-            />
+        <form onSubmit={handleQuickPayment} className="space-y-4">
+          {payError && (
+            <div className="p-3 rounded-xl bg-danger-surface border border-danger/30 text-danger text-xs flex items-start gap-2" role="alert">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="break-words">{payError}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-on-surface mb-1">
+                {isFinanceStaff ? t.management.finances.colAmount : t.management.aptDetails.amountTryLabel}
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                dir="ltr"
+                value={payAmount}
+                onChange={(e) => {
+                  setPayAmount(e.target.value);
+                  setPayIdemKey(createFinanceIdempotencyKey());
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-bold text-primary tabular-nums text-start"
+              />
+            </div>
+            {isFinanceStaff && (
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.currencyLabel}
+                </label>
+                <select
+                  value={payCurrency}
+                  onChange={(e) => {
+                    setPayCurrency(e.target.value as FinanceCurrency);
+                    if (e.target.value === 'TRY') setPayExchangeRate('');
+                    setPayIdemKey(createFinanceIdempotencyKey());
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-semibold text-primary"
+                >
+                  {API_CURRENCIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-on-surface mb-1">
-              {t.management.aptDetails.payMethodLabel}
-            </label>
-            <select
-              value={payMethod}
-              onChange={(e) => setPayMethod(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
-            >
-              {PAYMENT_METHODS.map((m) => (
-                <option key={m} value={m}>
-                  {tDomain('paymentMethod', m)}
-                </option>
-              ))}
-            </select>
+
+          {isFinanceStaff && payCurrency !== 'TRY' && (
+            <div className="p-3 rounded-xl bg-surface border border-outline grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.rateLabel}
+                </label>
+                <input
+                  type="number"
+                  step="0.0001"
+                  min="0.01"
+                  dir="ltr"
+                  placeholder="38.50"
+                  value={payExchangeRate}
+                  onChange={(e) => {
+                    setPayExchangeRate(e.target.value);
+                    setPayIdemKey(createFinanceIdempotencyKey());
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-sm font-bold text-primary tabular-nums"
+                />
+              </div>
+              <div className="text-xs">
+                <div className="text-on-surface-muted">{t.management.finances.tryPreviewLabel}</div>
+                <div className="text-sm font-bold text-primary tabular-nums mt-0.5">
+                  <bdi dir="ltr">{payTryPreview !== null ? formatMoney(payTryPreview) : '—'}</bdi>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-on-surface mb-1">
+                {t.management.aptDetails.payMethodLabel}
+              </label>
+              {isFinanceStaff ? (
+                <select
+                  value={payApiMethod}
+                  onChange={(e) => {
+                    setPayApiMethod(e.target.value as FinancePaymentMethod);
+                    setPayIdemKey(createFinanceIdempotencyKey());
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                >
+                  {API_METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {t.management.finances.methods[m]}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  value={payDemoMethod}
+                  onChange={(e) => setPayDemoMethod(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                >
+                  {DEMO_PAYMENT_METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {tDomain('paymentMethod', m)}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {isFinanceStaff && (
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.finances.paymentDateLabel}
+                </label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={payDate}
+                  onChange={(e) => {
+                    setPayDate(e.target.value);
+                    setPayPeriodKey(e.target.value.slice(0, 7));
+                    setPayIdemKey(createFinanceIdempotencyKey());
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                />
+              </div>
+            )}
           </div>
+
+          {isFinanceStaff && (
+            <div>
+              <label className="block text-xs font-semibold text-on-surface mb-1">
+                {t.management.finances.commentLabel}
+              </label>
+              <input
+                type="text"
+                value={payComment}
+                onChange={(e) => {
+                  setPayComment(e.target.value);
+                  setPayIdemKey(createFinanceIdempotencyKey());
+                }}
+                placeholder={t.management.finances.commentPlaceholder}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              />
+            </div>
+          )}
+
           <button
-            type="button"
-            onClick={() => {
-              const amt = Number(payAmount);
-              if (!amt || amt <= 0) return;
-              const currentPeriodKey = getCurrentPeriodKey();
-              recordPayment({
-                apartmentId: apt.id,
-                amount: amt,
-                method: payMethod,
-                periodKey: currentPeriodKey,
-                periodLabel: formatMonthYear(currentPeriodKey),
-              });
-              setPayOpen(false);
-            }}
-            className="w-full py-2.5 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer"
+            type="submit"
+            disabled={paySubmitting}
+            className="w-full py-2.5 rounded-xl bg-primary disabled:opacity-60 text-on-primary text-xs font-semibold cursor-pointer inline-flex items-center justify-center gap-2"
           >
+            {paySubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
             {t.management.aptDetails.creditPaymentBtn}
           </button>
-        </div>
+        </form>
+      </Modal>
+
+      {/* Void / Reverse Correction Modal (MANAGER ONLY) */}
+      <Modal
+        open={Boolean(correctionTarget)}
+        onClose={() => setCorrectionTarget(null)}
+        title={
+          correctionTarget?.entryType === 'charge'
+            ? t.management.finances.voidChargeTitle
+            : t.management.finances.reversePaymentTitle
+        }
+        subtitle={correctionTarget ? `${correctionTarget.code} · ${apt.id}` : undefined}
+      >
+        {correctionTarget && (
+          <form onSubmit={handleConfirmCorrection} className="space-y-4">
+            <div className="p-3 rounded-xl bg-surface border border-outline text-xs space-y-1">
+              <div className="font-bold text-primary">{getApiRowOperationTitle(correctionTarget)}</div>
+              <div className="font-mono text-on-surface-muted tabular-nums">
+                <bdi dir="ltr">{formatMinorMoney(correctionTarget.amountTryKurus, 'TRY')}</bdi>
+              </div>
+              <p className="text-[11px] text-on-surface-muted pt-1">
+                {t.management.finances.correctionAuditNote}
+              </p>
+            </div>
+
+            {correctionError && (
+              <div className="p-3 rounded-xl bg-danger-surface border border-danger/30 text-danger text-xs flex items-start gap-2" role="alert">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="break-words">{correctionError}</span>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-on-surface mb-1">
+                {t.management.finances.reasonLabel}
+              </label>
+              <textarea
+                rows={3}
+                value={correctionReason}
+                onChange={(e) => {
+                  setCorrectionReason(e.target.value);
+                  setCorrectionIdemKey(createFinanceIdempotencyKey());
+                }}
+                placeholder={t.management.finances.reasonPlaceholder}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              />
+            </div>
+
+            <div className="flex gap-2 justify-end">
+              <button
+                type="button"
+                onClick={() => setCorrectionTarget(null)}
+                className="px-4 py-2.5 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary cursor-pointer"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={correctionSubmitting}
+                className="px-4 py-2.5 rounded-xl bg-danger text-white text-xs font-semibold cursor-pointer disabled:opacity-60 inline-flex items-center gap-2"
+              >
+                {correctionSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                {t.management.finances.confirmCorrectionBtn}
+              </button>
+            </div>
+          </form>
+        )}
       </Modal>
     </div>
   );

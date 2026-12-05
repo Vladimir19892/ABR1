@@ -202,18 +202,29 @@ export async function handleAuthLogin(
 
   const validPassword = await verifyPassword(password, person.password_hash);
   if (!validPassword) {
-    const nextFailures = person.failed_login_count + 1;
+    const lockUntilIso = new Date(
+      nowMs + AUTH_LOCK_POLICY.accountLockDurationSeconds * 1000
+    ).toISOString();
+    const failNowIso = new Date(nowMs).toISOString();
+
+    const updatedPerson = await env.DB.prepare(
+      `UPDATE people
+       SET failed_login_count = failed_login_count + 1,
+           locked_until = CASE
+             WHEN failed_login_count + 1 >= ? THEN ?
+             ELSE locked_until
+           END,
+           updated_at = ?
+       WHERE id = ?
+       RETURNING failed_login_count`
+    )
+      .bind(AUTH_LOCK_POLICY.maxConsecutiveFailures, lockUntilIso, failNowIso, person.id)
+      .first<{ failed_login_count: number }>();
+
+    const nextFailures = Number(updatedPerson?.failed_login_count ?? person.failed_login_count + 1);
     const shouldLock = nextFailures >= AUTH_LOCK_POLICY.maxConsecutiveFailures;
-    const lockedUntil = shouldLock
-      ? new Date(nowMs + AUTH_LOCK_POLICY.accountLockDurationSeconds * 1000).toISOString()
-      : null;
 
     await Promise.all([
-      env.DB.prepare(
-        'UPDATE people SET failed_login_count = ?, locked_until = ?, updated_at = ? WHERE id = ?'
-      )
-        .bind(nextFailures, lockedUntil, new Date(nowMs).toISOString(), person.id)
-        .run(),
       recordRateLimitHit(
         env,
         ipLimitKey,

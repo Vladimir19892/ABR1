@@ -1,5 +1,5 @@
 import { PluralCategory, PluralForms } from '../i18n/types';
-import { LanguageCode } from '../types/abr1';
+import { FinanceCurrency, LanguageCode } from '../types/abr1';
 
 export const LOCALE_MAP: Record<LanguageCode, 'ru-RU' | 'tr-TR' | 'en-GB' | 'uk-UA' | 'fa-IR' | 'bs-BA'> = {
   ru: 'ru-RU',
@@ -20,8 +20,9 @@ function getDateFormatOptions(lang: LanguageCode, opts: Intl.DateTimeFormatOptio
   };
 }
 
-export function formatTRYForLocale(
+export function formatCurrencyForLocale(
   amount: number,
+  currency: FinanceCurrency,
   lang: LanguageCode,
   opts?: { signed?: boolean; invertSign?: boolean; fractionDigits?: number }
 ): string {
@@ -30,7 +31,7 @@ export function formatTRYForLocale(
   const locale = LOCALE_MAP[lang] ?? 'ru-RU';
   const formatter = new Intl.NumberFormat(locale, {
     style: 'currency',
-    currency: 'TRY',
+    currency,
     currencyDisplay: 'narrowSymbol',
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
@@ -48,6 +49,32 @@ export function formatTRYForLocale(
     return `−${absFormatted}`;
   }
   return absFormatted;
+}
+
+export function formatMinorCurrencyForLocale(
+  minorAmount: number,
+  currency: FinanceCurrency,
+  lang: LanguageCode,
+  opts?: { signed?: boolean; invertSign?: boolean; fractionDigits?: number }
+): string {
+  return formatCurrencyForLocale(minorAmount / 100, currency, lang, opts);
+}
+
+export function formatRateMicros(micros: number, lang: LanguageCode): string {
+  const rate = micros / 1_000_000;
+  const locale = LOCALE_MAP[lang] ?? 'ru-RU';
+  return new Intl.NumberFormat(locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  }).format(rate);
+}
+
+export function formatTRYForLocale(
+  amount: number,
+  lang: LanguageCode,
+  opts?: { signed?: boolean; invertSign?: boolean; fractionDigits?: number }
+): string {
+  return formatCurrencyForLocale(amount, 'TRY', lang, opts);
 }
 
 export function formatTRY(amount: number, opts?: { signed?: boolean; invertSign?: boolean }): string {

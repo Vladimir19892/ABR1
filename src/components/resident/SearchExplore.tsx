@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CreditCard,
@@ -10,18 +10,24 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
+import { getFinanceApartmentDetail } from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
+import type { FinanceApartmentLedgerRow } from '../../types/abr1';
 
 export function SearchExplore() {
   const {
+    authUser,
     transactions,
     serviceDeskRequests,
     announcements,
     documents,
     activeApartmentId,
     canViewActiveApartmentFinances,
+    financeVersion,
+    handleApiUnauthorized,
     setResidentRoute,
     setSelectedTransactionId,
+    setSelectedTransactionKind,
     setSelectedRequestId,
     setSelectedAnnouncementId,
     setSelectedDocumentId,
@@ -31,6 +37,7 @@ export function SearchExplore() {
     t,
     format,
     formatMoney,
+    formatMinorMoney,
     formatDate,
     formatMonthYear,
     formatNumber,
@@ -46,12 +53,52 @@ export function SearchExplore() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [periodFilter, setPeriodFilter] = useState('all');
 
+  const [apiLedger, setApiLedger] = useState<FinanceApartmentLedgerRow[]>([]);
+  const [apiFinanceRestricted, setApiFinanceRestricted] = useState(false);
+
+  const loadFinanceLedger = useCallback(async () => {
+    if (!authUser || !canViewActiveApartmentFinances) {
+      setApiLedger([]);
+      return;
+    }
+    try {
+      const res = await getFinanceApartmentDetail(activeApartmentId);
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        if (res.status === 403) {
+          setApiFinanceRestricted(true);
+          setApiLedger([]);
+        }
+        return;
+      }
+      setApiFinanceRestricted(false);
+      setApiLedger(res.data.ledger);
+    } catch {
+      // keep non-finance search functional even if finance request transiently fails
+    }
+  }, [activeApartmentId, authUser, canViewActiveApartmentFinances, handleApiUnauthorized]);
+
+  useEffect(() => {
+    void loadFinanceLedger();
+  }, [loadFinanceLedger, financeVersion]);
+
+  const effectiveCanViewFinances = canViewActiveApartmentFinances && !apiFinanceRestricted;
+
   const availablePeriods = useMemo(() => {
     const keys = new Set<string>();
-    if (canViewActiveApartmentFinances) {
-      for (const item of transactions) {
-        if (item.apartmentId === activeApartmentId && /^\d{4}-\d{2}$/.test(item.periodKey)) {
-          keys.add(item.periodKey);
+    if (effectiveCanViewFinances) {
+      if (authUser) {
+        for (const row of apiLedger) {
+          if (/^\d{4}-\d{2}$/.test(row.periodKey)) keys.add(row.periodKey);
+        }
+      } else {
+        for (const item of transactions) {
+          if (item.apartmentId === activeApartmentId && /^\d{4}-\d{2}$/.test(item.periodKey)) {
+            keys.add(item.periodKey);
+          }
         }
       }
     }
@@ -60,21 +107,36 @@ export function SearchExplore() {
       if (/^\d{4}-\d{2}$/.test(ym)) keys.add(ym);
     }
     return Array.from(keys).sort((a, b) => b.localeCompare(a));
-  }, [transactions, serviceDeskRequests, activeApartmentId, canViewActiveApartmentFinances]);
+  }, [
+    activeApartmentId,
+    apiLedger,
+    authUser,
+    effectiveCanViewFinances,
+    serviceDeskRequests,
+    transactions,
+  ]);
 
   const recentSearches = useMemo(
     () => Array.from(new Set([...customTerms, ...t.search.recentTerms])).slice(0, 4),
     [customTerms, t.search.recentTerms]
   );
 
-  const aptTxs = useMemo(
+  const aptApiRows = useMemo(
     () =>
-      canViewActiveApartmentFinances
+      authUser && effectiveCanViewFinances
+        ? apiLedger.filter((row) => (periodFilter === 'all' ? true : row.periodKey === periodFilter))
+        : [],
+    [apiLedger, authUser, effectiveCanViewFinances, periodFilter]
+  );
+
+  const aptFallbackTxs = useMemo(
+    () =>
+      !authUser && effectiveCanViewFinances
         ? transactions
             .filter((item) => item.apartmentId === activeApartmentId)
             .filter((item) => (periodFilter === 'all' ? true : item.periodKey === periodFilter))
         : [],
-    [transactions, activeApartmentId, periodFilter, canViewActiveApartmentFinances]
+    [activeApartmentId, authUser, effectiveCanViewFinances, periodFilter, transactions]
   );
 
   const aptReqs = useMemo(
@@ -110,8 +172,32 @@ export function SearchExplore() {
 
   const q = query.trim().toLowerCase();
 
-  const matchedTxs = q
-    ? aptTxs.filter((tx) => {
+  const getApiRowTitle = (row: FinanceApartmentLedgerRow) => {
+    if (row.entryType === 'payment') {
+      return `${t.management.finances.typePayment} · ${formatMonthYear(row.periodKey)}`;
+    }
+    if (row.kind === 'charge') {
+      return `${t.management.finances.chargeKinds.monthly_aidat} · ${formatMonthYear(row.periodKey)}`;
+    }
+    return row.title;
+  };
+
+  const matchedApiRows = q && authUser && effectiveCanViewFinances
+    ? aptApiRows.filter((row) => {
+        const localizedTitle = getApiRowTitle(row).toLowerCase();
+        const periodLabel = formatMonthYear(row.periodKey).toLowerCase();
+        return (
+          localizedTitle.includes(q) ||
+          row.title.toLowerCase().includes(q) ||
+          row.code.toLowerCase().includes(q) ||
+          row.periodKey.toLowerCase().includes(q) ||
+          periodLabel.includes(q)
+        );
+      })
+    : [];
+
+  const matchedFallbackTxs = q && !authUser && effectiveCanViewFinances
+    ? aptFallbackTxs.filter((tx) => {
         const loc = localizeTx(tx);
         return (
           loc.title.toLowerCase().includes(q) ||
@@ -122,6 +208,7 @@ export function SearchExplore() {
         );
       })
     : [];
+
   const matchedReqs = q
     ? aptReqs.filter(
         (r) =>
@@ -153,8 +240,13 @@ export function SearchExplore() {
       })
     : [];
 
+  const financeMatchCount = authUser ? matchedApiRows.length : matchedFallbackTxs.length;
+  const financeTotalCount = authUser ? aptApiRows.length : aptFallbackTxs.length;
+
   const totalResults =
-    (categoryTab === 'all' || categoryTab === 'payments' ? matchedTxs.length : 0) +
+    (effectiveCanViewFinances && (categoryTab === 'all' || categoryTab === 'payments')
+      ? financeMatchCount
+      : 0) +
     (categoryTab === 'all' || categoryTab === 'requests' ? matchedReqs.length : 0) +
     (categoryTab === 'all' || categoryTab === 'news' ? matchedAnns.length : 0) +
     (categoryTab === 'all' || categoryTab === 'docs' ? matchedDocs.length : 0);
@@ -171,7 +263,7 @@ export function SearchExplore() {
   return (
     <div className="space-y-5 min-w-0">
       <div className="min-w-0">
-        <h1 className="text-xl font-bold text-primary">
+        <h1 className="abr1-page-title font-bold text-primary break-words">
           {format(t.search.title, { apt: activeApartmentId })}
         </h1>
         <p className="text-xs text-on-surface-muted mt-0.5">{t.search.subtitle}</p>
@@ -181,19 +273,19 @@ export function SearchExplore() {
       <div className="bg-surface-card border border-outline rounded-2xl p-4 space-y-3 min-w-0">
         <div className="flex flex-col min-[380px]:flex-row gap-2 min-w-0">
           <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-on-surface-muted absolute start-3.5 top-3" />
+            <Search className="w-4 h-4 text-on-surface-muted absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t.search.placeholder}
-              className="w-full min-w-0 ps-10 pe-9 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
+              className="w-full min-w-0 min-h-[44px] ps-10 pe-11 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
-                className="absolute end-3 top-2.5 text-on-surface-muted hover:text-primary cursor-pointer"
+                className="absolute end-1 top-1/2 -translate-y-1/2 w-10 h-10 inline-flex items-center justify-center rounded-lg text-on-surface-muted hover:text-primary cursor-pointer"
                 aria-label={t.common.clearSearch}
               >
                 <X className="w-4 h-4" />
@@ -203,7 +295,7 @@ export function SearchExplore() {
           <button
             type="button"
             onClick={() => setFiltersOpen((v) => !v)}
-            className={`px-3.5 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 ${
+            className={`abr1-touch-chip min-h-[44px] px-3.5 py-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 ${
               filtersOpen
                 ? 'border-accent bg-accent-surface text-primary'
                 : 'border-outline bg-surface text-on-surface-muted hover:text-primary'
@@ -222,7 +314,7 @@ export function SearchExplore() {
             <select
               value={periodFilter}
               onChange={(e) => setPeriodFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-lg border border-outline bg-surface text-xs font-semibold text-primary"
+              className="abr1-touch-chip px-3 py-1.5 rounded-lg border border-outline bg-surface text-xs font-semibold text-primary"
             >
               <option value="all">{format(t.common.allPeriodsYear, { year: yearFormatted })}</option>
               {availablePeriods.map((key) => (
@@ -238,7 +330,7 @@ export function SearchExplore() {
           {(
             [
               { id: 'all', label: t.search.tabAll },
-              ...(canViewActiveApartmentFinances
+              ...(effectiveCanViewFinances
                 ? [{ id: 'payments' as const, label: t.search.tabPayments }]
                 : []),
               { id: 'requests', label: t.search.tabRequests },
@@ -250,7 +342,7 @@ export function SearchExplore() {
               key={item.id}
               type="button"
               onClick={() => setCategoryTab(item.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`abr1-touch-chip px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 categoryTab === item.id
                   ? 'bg-primary text-on-primary'
                   : 'bg-surface border border-outline text-on-surface-muted hover:text-primary'
@@ -271,7 +363,7 @@ export function SearchExplore() {
                 key={term}
                 type="button"
                 onClick={() => applyRecent(term)}
-                className="px-2.5 py-1 rounded-md bg-surface border border-outline text-xs text-primary hover:bg-accent-surface cursor-pointer"
+                className="abr1-touch-chip px-2.5 py-1 rounded-md bg-surface border border-outline text-xs text-primary hover:bg-accent-surface cursor-pointer"
               >
                 {term}
               </button>
@@ -297,31 +389,58 @@ export function SearchExplore() {
             </div>
           ) : (
             <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline">
-              {(categoryTab === 'all' || categoryTab === 'payments') &&
-                matchedTxs.map((tx) => {
-                  const txLoc = localizeTx(tx);
-                  return (
-                    <button
-                      key={tx.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedTransactionId(tx.id);
-                        setResidentRoute('transaction-details');
-                      }}
-                      className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer min-w-0"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-semibold text-secondary">
-                          {t.search.typePayment} · {formatDate(tx.date)}
+              {effectiveCanViewFinances &&
+                (categoryTab === 'all' || categoryTab === 'payments') &&
+                (authUser
+                  ? matchedApiRows.map((row) => (
+                      <button
+                        key={`${row.entryType}-${row.id}`}
+                        type="button"
+                        onClick={() => {
+                          setSelectedTransactionId(row.id);
+                          setSelectedTransactionKind(row.entryType);
+                          setResidentRoute('transaction-details');
+                        }}
+                        className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer min-w-0"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-secondary tabular-nums">
+                            {t.search.typePayment} · {formatDate(row.date)} · <bdi dir="ltr">{row.code}</bdi>
+                          </div>
+                          <div className="text-sm font-bold text-primary mt-0.5 break-words">
+                            {getApiRowTitle(row)}
+                          </div>
                         </div>
-                        <div className="text-sm font-bold text-primary mt-0.5 break-words">{txLoc.title}</div>
-                      </div>
-                      <span className="text-sm font-bold text-primary tabular-nums shrink-0">
-                        <bdi dir="ltr">{formatMoney(tx.amount)}</bdi>
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span className="text-sm font-bold text-primary tabular-nums shrink-0">
+                          <bdi dir="ltr">{formatMinorMoney(row.amountTryKurus, 'TRY')}</bdi>
+                        </span>
+                      </button>
+                    ))
+                  : matchedFallbackTxs.map((tx) => {
+                      const txLoc = localizeTx(tx);
+                      return (
+                        <button
+                          key={tx.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedTransactionId(tx.id);
+                            setSelectedTransactionKind(tx.kind === 'payment' ? 'payment' : 'charge');
+                            setResidentRoute('transaction-details');
+                          }}
+                          className="w-full p-4 flex items-center justify-between gap-3 text-start hover:bg-surface/60 cursor-pointer min-w-0"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-secondary">
+                              {t.search.typePayment} · {formatDate(tx.date)}
+                            </div>
+                            <div className="text-sm font-bold text-primary mt-0.5 break-words">{txLoc.title}</div>
+                          </div>
+                          <span className="text-sm font-bold text-primary tabular-nums shrink-0">
+                            <bdi dir="ltr">{formatMoney(tx.amount)}</bdi>
+                          </span>
+                        </button>
+                      );
+                    }))}
 
               {(categoryTab === 'all' || categoryTab === 'requests') &&
                 matchedReqs.map((r) => (
@@ -397,17 +516,19 @@ export function SearchExplore() {
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <button
-            type="button"
-            onClick={() => setResidentRoute('payments')}
-            className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 text-start transition-colors cursor-pointer"
-          >
-            <CreditCard className="w-5 h-5 text-secondary mb-2" />
-            <div className="text-sm font-bold text-primary">{t.home.myPayments}</div>
-            <div className="text-xs text-on-surface-muted mt-0.5 tabular-nums">
-              {plural(aptTxs.length, t.plurals.operations)}
-            </div>
-          </button>
+          {effectiveCanViewFinances && (
+            <button
+              type="button"
+              onClick={() => setResidentRoute('payments')}
+              className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 text-start transition-colors cursor-pointer"
+            >
+              <CreditCard className="w-5 h-5 text-secondary mb-2" />
+              <div className="text-sm font-bold text-primary">{t.home.myPayments}</div>
+              <div className="text-xs text-on-surface-muted mt-0.5 tabular-nums">
+                {plural(financeTotalCount, t.plurals.operations)}
+              </div>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setResidentRoute('requests')}

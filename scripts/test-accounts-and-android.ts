@@ -217,22 +217,33 @@ function runUnitChecks() {
     `Cross-origin APK production cookie must include SameSite=None; Secure; Partitioned, got: ${apkProdCookie}`
   );
 
-  for (const file of [
-    'worker/security/devMasterEmergency.ts',
-    'worker/routes/apiV1.ts',
-    'worker/types.ts',
-    '.dev.vars.example',
-  ]) {
+  assert(
+    !fs.existsSync(path.resolve('worker/security/devMasterEmergency.ts')),
+    'worker/security/devMasterEmergency.ts must be deleted before release'
+  );
+  for (const file of ['worker/routes/apiV1.ts', 'worker/types.ts', '.dev.vars.example']) {
     const content = fs.readFileSync(path.resolve(file), 'utf8');
     assert(
-      content.includes('TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE'),
-      `Missing TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE marker in ${file}`
+      !content.includes('TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE'),
+      `Residual TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE marker in ${file}`
+    );
+    assert(
+      !content.includes('DEV_MASTER_EMERGENCY_KEY') && !content.includes('dev-master-emergency'),
+      `Residual dev emergency configuration in ${file}`
     );
   }
 
-  // Staging wrangler config guard & Production rejection checks
+  // Verify real wrangler.jsonc Staging config has no placeholder & uses Staging resources only
+  const realStagingCfg = verifyStagingWranglerConfig();
+  assert(
+    realStagingCfg.dbName === 'abr1-staging' && realStagingCfg.r2BucketName === 'abr1-attachments-staging',
+    'Real wrangler.jsonc Staging target verification failed'
+  );
+
+  // Staging wrangler config guard & placeholder/mismatch/Production rejection checks
   const tmpWranglerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'abr1-wrangler-check-'));
   try {
+    const sampleStagingUuid = '11111111-2222-4333-8444-555555555555';
     const validWranglerPath = path.join(tmpWranglerDir, 'wrangler.valid.jsonc');
     fs.writeFileSync(
       validWranglerPath,
@@ -242,16 +253,37 @@ function runUnitChecks() {
           "staging": {
             "name": "abr1-portal-staging",
             "vars": { "APP_ENV": "staging" },
-            "d1_databases": [{ "binding": "DB", "database_name": "abr1-staging", "database_id": "2478e584-b990-401a-a640-80f4a2a6e47a" }]
+            "d1_databases": [{ "binding": "DB", "database_name": "abr1-staging", "database_id": "${sampleStagingUuid}" }],
+            "r2_buckets": [{ "binding": "ATTACHMENTS_BUCKET", "bucket_name": "abr1-attachments-staging" }]
           }
         }
       }`
     );
-    const verified = verifyStagingWranglerConfig(validWranglerPath);
+    const verified = verifyStagingWranglerConfig(validWranglerPath, sampleStagingUuid);
     assert(
-      verified.dbId === '2478e584-b990-401a-a640-80f4a2a6e47a' && verified.dbName === 'abr1-staging',
+      verified.dbId === sampleStagingUuid && verified.dbName === 'abr1-staging',
       'Valid staging wrangler config check failed'
     );
+
+    const placeholderPath = path.join(tmpWranglerDir, 'wrangler.placeholder.jsonc');
+    fs.writeFileSync(
+      placeholderPath,
+      JSON.stringify({
+        env: {
+          staging: {
+            vars: { APP_ENV: 'staging' },
+            d1_databases: [{ binding: 'DB', database_name: 'abr1-staging', database_id: 'REPLACE_WITH_STAGING_D1_DATABASE_ID' }],
+          },
+        },
+      })
+    );
+    let placeholderRejected = false;
+    try {
+      verifyStagingWranglerConfig(placeholderPath);
+    } catch {
+      placeholderRejected = true;
+    }
+    assert(placeholderRejected, 'Placeholder Staging D1 database_id must be rejected');
 
     const wrongIdPath = path.join(tmpWranglerDir, 'wrangler.wrong.jsonc');
     fs.writeFileSync(
@@ -260,14 +292,14 @@ function runUnitChecks() {
         env: {
           staging: {
             vars: { APP_ENV: 'staging' },
-            d1_databases: [{ binding: 'DB', database_name: 'abr1-staging', database_id: 'WRONG-ID' }],
+            d1_databases: [{ binding: 'DB', database_name: 'abr1-staging', database_id: sampleStagingUuid }],
           },
         },
       })
     );
     let wrongIdRejected = false;
     try {
-      verifyStagingWranglerConfig(wrongIdPath);
+      verifyStagingWranglerConfig(wrongIdPath, '99999999-2222-4333-8444-555555555555');
     } catch {
       wrongIdRejected = true;
     }
@@ -289,16 +321,17 @@ function runUnitChecks() {
 }
 
 async function runIntegrationSuite() {
-  console.log('\n--- 2. Master Account, Resident A-20, Emergency Access & Android APK Integration Suite ---');
+  console.log('\n--- 2. Master Account, Resident A-20, Removed Emergency Route & Android APK Integration Suite ---');
   resetCleanMigrations();
 
+  const masterEmail = `master.${randomBytes(4).toString('hex')}@abr1.test`;
+  const residentA20Email = `resident.a20.${randomBytes(4).toString('hex')}@abr1.test`;
   const masterPass = randomSecret('MasterDev');
   const residentA20Pass = randomSecret('ResA20');
   const secondMgrPass = randomSecret('MgrTwo');
   const otherResPass = randomSecret('OtherB3');
   const staffPass = randomSecret('Staff');
   const acctPass = randomSecret('Acct');
-  const emergencyKey = randomBytes(24).toString('hex');
 
   // Seed via bootstrap-dev-accounts CLI script into isolated PERSIST_DIR
   execFileSync(
@@ -307,11 +340,11 @@ async function runIntegrationSuite() {
       'tsx',
       'scripts/bootstrap-dev-accounts.ts',
       '--master-email',
-      'bobgameak@gmail.com',
+      masterEmail,
       '--master-password',
       masterPass,
       '--resident-email',
-      'volodya.litvinov.89@bk.ru',
+      residentA20Email,
       '--resident-password',
       residentA20Pass,
       '--apply-local',
@@ -328,11 +361,11 @@ async function runIntegrationSuite() {
       'tsx',
       'scripts/bootstrap-dev-accounts.ts',
       '--master-email',
-      'bobgameak@gmail.com',
+      masterEmail,
       '--master-password',
       masterPass,
       '--resident-email',
-      'volodya.litvinov.89@bk.ru',
+      residentA20Email,
       '--resident-password',
       residentA20Pass,
       '--apply-local',
@@ -376,13 +409,13 @@ async function runIntegrationSuite() {
 
   // Verify DB invariants: no duplicates, exact roles & A-20 link
   const masterRows = queryD1Json<{ id: string; status: string }>(
-    "SELECT id, status FROM people WHERE email_normalized = 'bobgameak@gmail.com'"
+    `SELECT id, status FROM people WHERE email_normalized = ${sqlStr(masterEmail)}`
   );
   assert(masterRows.length === 1 && masterRows[0].status === 'active', 'Master account must exist once and be active');
   const masterId = masterRows[0].id;
 
   const resRows = queryD1Json<{ id: string; status: string }>(
-    "SELECT id, status FROM people WHERE email_normalized = 'volodya.litvinov.89@bk.ru'"
+    `SELECT id, status FROM people WHERE email_normalized = ${sqlStr(residentA20Email)}`
   );
   assert(resRows.length === 1 && resRows[0].status === 'active', 'Resident A20 account must exist once and be active');
   const residentA20Id = resRows[0].id;
@@ -395,7 +428,7 @@ async function runIntegrationSuite() {
     'Resident A20 must be linked strictly to A-20 with can_view_finances = 0'
   );
 
-  // Start isolated Worker (local env with DEV_MASTER_EMERGENCY_KEY binding)
+  // Start isolated Worker (local env)
   const port = await getFreePort();
   BASE_URL = `http://127.0.0.1:${port}`;
   const workerLogs: string[] = [];
@@ -411,8 +444,6 @@ async function runIntegrationSuite() {
       '127.0.0.1',
       '--persist-to',
       PERSIST_DIR,
-      '--var',
-      `DEV_MASTER_EMERGENCY_KEY:${emergencyKey}`,
       '--show-interactive-dev-session=false',
     ],
     { detached: true, stdio: ['ignore', 'pipe', 'pipe'] }
@@ -426,7 +457,7 @@ async function runIntegrationSuite() {
     // 2.1 Web login for Master Account
     const wrongMaster = await apiCall('/api/v1/auth/login', {
       method: 'POST',
-      body: { identifier: 'bobgameak@gmail.com', password: 'WrongPassword123', rememberMe: false },
+      body: { identifier: masterEmail, password: 'WrongPassword123', rememberMe: false },
     });
     assert(wrongMaster.status === 401, 'Wrong master password must fail with 401');
 
@@ -437,7 +468,7 @@ async function runIntegrationSuite() {
       user: { email: string; roles: string[]; apartments: unknown[] };
     }>('/api/v1/auth/login', {
       method: 'POST',
-      body: { identifier: 'bobgameak@gmail.com', password: masterPass, rememberMe: true },
+      body: { identifier: masterEmail, password: masterPass, rememberMe: true },
     });
     assert(masterLogin.status === 200 && masterLogin.json.data?.authenticated, 'Master web login failed');
     assert(!masterLogin.json.data?.sessionToken, 'Web login must NOT expose raw sessionToken in JSON');
@@ -533,7 +564,7 @@ async function runIntegrationSuite() {
       user: { roles: string[]; apartments: Array<{ apartmentId: string; canViewFinances: boolean }> };
     }>('/api/v1/auth/login', {
       method: 'POST',
-      body: { identifier: 'volodya.litvinov.89@bk.ru', password: residentA20Pass, rememberMe: false },
+      body: { identifier: residentA20Email, password: residentA20Pass, rememberMe: false },
     });
     assert(resLogin.status === 200 && resLogin.json.data?.authenticated, 'Resident A20 login failed');
     assert(
@@ -644,65 +675,15 @@ async function runIntegrationSuite() {
     );
     assert((await apiCall('/api/v1/me', { cookie: resCookie })).status === 401, 'Logged-out resident cookie must return 401');
 
-    // 2.3 Temporary Emergency Access tests (TEMPORARY_DEV_ONLY_REMOVE_BEFORE_RELEASE)
+    // 2.3 Verify removed Dev Emergency Access endpoint returns 404 even in local dev
+    const removedEmergency = await apiCall('/api/v1/auth/dev-master-emergency', {
+      method: 'POST',
+      body: { identifier: masterEmail, emergencyKey: 'removed-endpoint-check-123456' },
+    });
     assert(
-      (
-        await apiCall('/api/v1/auth/dev-master-emergency', {
-          method: 'POST',
-          body: { identifier: 'volodya.litvinov.89@bk.ru', emergencyKey },
-        })
-      ).status === 403,
-      'Emergency access must reject TENANT_RESIDENT'
+      removedEmergency.status === 404 && removedEmergency.json.error?.code === 'API_ROUTE_NOT_FOUND',
+      `Removed emergency endpoint must return 404 API_ROUTE_NOT_FOUND even in local dev, got ${removedEmergency.status} ${removedEmergency.json.error?.code}`
     );
-    assert(
-      (
-        await apiCall('/api/v1/auth/dev-master-emergency', {
-          method: 'POST',
-          body: { identifier: 'acct@abr1.test', emergencyKey },
-        })
-      ).status === 403,
-      'Emergency access must reject ACCOUNTANT'
-    );
-    assert(
-      (
-        await apiCall('/api/v1/auth/dev-master-emergency', {
-          method: 'POST',
-          body: { identifier: 'bobgameak@gmail.com', emergencyKey: 'wrong-key-value-123456' },
-        })
-      ).status === 403,
-      'Emergency access must reject invalid key'
-    );
-
-    const emergencyLogin = await apiCall<{ authenticated: boolean; csrfToken: string; user: { roles: string[] } }>(
-      '/api/v1/auth/dev-master-emergency',
-      {
-        method: 'POST',
-        body: { identifier: 'bobgameak@gmail.com', emergencyKey, rememberMe: false },
-      }
-    );
-    assert(emergencyLogin.status === 200 && emergencyLogin.json.data?.authenticated, 'Emergency access must work for Master in local dev');
-    assert(emergencyLogin.json.data!.user.roles.includes('MANAGER'), 'Emergency session must load Master MANAGER role');
-    const emgCookie = extractSessionCookie(emergencyLogin.headers.get('set-cookie'));
-    const emgCsrf = emergencyLogin.json.data!.csrfToken;
-
-    // CSRF still enforced on emergency session
-    assert(
-      (await apiCall('/api/v1/auth/logout', { method: 'POST', cookie: emgCookie, body: {} })).status === 403,
-      'Emergency session must still require CSRF on mutations'
-    );
-    assert(
-      (await apiCall('/api/v1/auth/logout', { method: 'POST', cookie: emgCookie, csrfToken: emgCsrf, body: {} })).status === 200,
-      'Emergency session logout with CSRF must succeed'
-    );
-
-    // Verify emergency access does NOT expose secrets in logs or audit_log
-    const emergencyAudits = queryD1Json<{ metadata_json: string }>(
-      "SELECT metadata_json FROM audit_log WHERE action LIKE 'auth.dev_master_emergency.%'"
-    );
-    assert(emergencyAudits.length >= 2, 'Expected emergency access audit entries');
-    for (const row of emergencyAudits) {
-      assert(!row.metadata_json.includes(emergencyKey), 'Emergency key must never appear in audit_log');
-    }
 
     // 2.4 Android APK Cross-Origin Preflight, CORS, Cookie & Bearer Session Flow
     for (const apkOrigin of ['https://localhost', 'capacitor://localhost', 'https://appassets.androidplatform.net']) {
@@ -735,7 +716,7 @@ async function runIntegrationSuite() {
     const attackerLogin = await apiCall('/api/v1/auth/login', {
       method: 'POST',
       origin: 'https://attacker.example',
-      body: { identifier: 'bobgameak@gmail.com', password: masterPass },
+      body: { identifier: masterEmail, password: masterPass },
     });
     assert(attackerLogin.status === 403 && attackerLogin.json.error?.code === 'ORIGIN_NOT_ALLOWED', 'Attacker origin login must fail with 403 ORIGIN_NOT_ALLOWED');
 
@@ -749,7 +730,7 @@ async function runIntegrationSuite() {
       method: 'POST',
       origin: 'https://localhost',
       extraHeaders: { 'X-Client-Platform': 'android-apk' },
-      body: { identifier: 'volodya.litvinov.89@bk.ru', password: residentA20Pass, rememberMe: true },
+      body: { identifier: residentA20Email, password: residentA20Pass, rememberMe: true },
     });
     assert(apkLogin.status === 200 && apkLogin.json.data?.authenticated, 'Android APK login failed');
     assert(
@@ -772,7 +753,7 @@ async function runIntegrationSuite() {
     });
     assert(
       apkMe.status === 200 &&
-        apkMe.json.data?.user.email === 'volodya.litvinov.89@bk.ru' &&
+        apkMe.json.data?.user.email === residentA20Email &&
         apkMe.json.data.user.apartments[0]?.apartmentId === 'A-20',
       'Android APK authenticated GET via Bearer failed'
     );
@@ -823,7 +804,7 @@ async function runIntegrationSuite() {
 }
 
 async function runStagingAndProductionCorsAndEmergencySuite() {
-  console.log('\n--- 3. Staging & Production CORS Preflight, Auth & Emergency Guard Suite ---');
+  console.log('\n--- 3. Staging & Production CORS Preflight, Auth & Removed Emergency Guard Suite ---');
   const stgPersist = fs.mkdtempSync(path.join(os.tmpdir(), 'abr1-stg-cors-persist-'));
   execFileSync(
     process.execPath,
@@ -831,6 +812,8 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
     { input: 'y\n', stdio: 'pipe' }
   );
 
+  const stgMasterEmail = `stg.master.${randomBytes(4).toString('hex')}@abr1.test`;
+  const stgResidentEmail = `stg.res.a20.${randomBytes(4).toString('hex')}@abr1.test`;
   const stgResPass = randomSecret('StgResA20');
   const stgMgrPass = randomSecret('StgMgr');
   execFileSync(
@@ -838,8 +821,12 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
     [
       'tsx',
       'scripts/bootstrap-dev-accounts.ts',
+      '--master-email',
+      stgMasterEmail,
       '--master-password',
       stgMgrPass,
+      '--resident-email',
+      stgResidentEmail,
       '--resident-password',
       stgResPass,
       '--apply-local',
@@ -867,8 +854,6 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
       stgPersist,
       '--var',
       'APP_ENV:staging',
-      '--var',
-      `DEV_MASTER_EMERGENCY_KEY:${randomBytes(24).toString('hex')}`,
       '--show-interactive-dev-session=false',
     ],
     { detached: true, stdio: ['ignore', 'pipe', 'pipe'] }
@@ -932,7 +917,7 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
     const unknownPost = await fetch(`${stgUrl}/api/v1/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: 'https://unknown-attacker.example' },
-      body: JSON.stringify({ identifier: 'bobgameak@gmail.com', password: stgMgrPass }),
+      body: JSON.stringify({ identifier: stgMasterEmail, password: stgMgrPass }),
     });
     assert(unknownPost.status === 403, 'Unknown origin POST login must return 403');
     assert(!unknownPost.headers.get('access-control-allow-origin'), 'Unknown origin POST must not return Allow-Origin');
@@ -958,7 +943,7 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
         Origin: 'https://localhost',
         'X-Client-Platform': 'android-apk',
       },
-      body: JSON.stringify({ identifier: 'volodya.litvinov.89@bk.ru', password: 'WrongPassword123!' }),
+      body: JSON.stringify({ identifier: stgResidentEmail, password: 'WrongPassword123!' }),
     });
     assert(
       invalidLogin.status === 401 &&
@@ -974,7 +959,7 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
         Origin: 'https://localhost',
         'X-Client-Platform': 'android-apk',
       },
-      body: JSON.stringify({ identifier: 'volodya.litvinov.89@bk.ru', password: stgResPass, rememberMe: true }),
+      body: JSON.stringify({ identifier: stgResidentEmail, password: stgResPass, rememberMe: true }),
     });
     const stgLoginJson = (await stgApkLogin.json()) as {
       ok: boolean;
@@ -1003,7 +988,7 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
       stgAuthSess.status === 200 &&
         stgAuthJson.data?.authenticated === true &&
         Boolean(stgAuthJson.data.csrfToken) &&
-        stgAuthJson.data.user?.email === 'volodya.litvinov.89@bk.ru' &&
+        stgAuthJson.data.user?.email === stgResidentEmail &&
         stgAuthJson.data.user.roles[0] === 'TENANT_RESIDENT',
       'Staging authenticated Bearer session must return A20 resident and fresh CSRF token'
     );
@@ -1049,16 +1034,16 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
     });
     assert(stgLogoutOk.status === 200, `Staging Android logout with Bearer + CSRF must succeed, got ${stgLogoutOk.status}`);
 
-    // F. Emergency endpoint disabled in staging
+    // F. Removed emergency endpoint check in staging
     const stgEmergency = await fetch(`${stgUrl}/api/v1/auth/dev-master-emergency`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: stgUrl },
-      body: JSON.stringify({ identifier: 'bobgameak@gmail.com', emergencyKey: 'anything-here-123456' }),
+      body: JSON.stringify({ identifier: stgMasterEmail, emergencyKey: 'anything-here-123456' }),
     });
     const stgEmergencyJson = (await stgEmergency.json()) as { ok: boolean; error?: { code: string } };
     assert(
-      stgEmergency.status === 404 && stgEmergencyJson.error?.code === 'ENDPOINT_DISABLED',
-      `Emergency endpoint must return 404 ENDPOINT_DISABLED in staging, got ${stgEmergency.status} ${stgEmergencyJson.error?.code}`
+      stgEmergency.status === 404 && stgEmergencyJson.error?.code === 'API_ROUTE_NOT_FOUND',
+      `Removed emergency endpoint must return 404 API_ROUTE_NOT_FOUND in staging, got ${stgEmergency.status} ${stgEmergencyJson.error?.code}`
     );
     // G. Run full Staging verification helper against Staging worker + verify password preservation
     execFileSync(
@@ -1066,8 +1051,12 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
       [
         'tsx',
         'scripts/bootstrap-dev-accounts.ts',
+        '--master-email',
+        stgMasterEmail,
         '--master-password',
         'DifferentNeverUsed99!',
+        '--resident-email',
+        stgResidentEmail,
         '--resident-password',
         'DifferentNeverUsed88!',
         '--preserve-existing-passwords',
@@ -1081,16 +1070,18 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
     );
     await verifyStagingAccountsAgainstUrl({
       baseUrl: stgUrl,
+      masterEmail: stgMasterEmail,
+      residentEmail: stgResidentEmail,
       masterPassword: stgMgrPass,
       residentPassword: stgResPass,
     });
-    console.log('Staging CORS preflight, auth, RBAC, password preservation, and emergency guard PASSED.');
+    console.log('Staging CORS preflight, auth, RBAC, password preservation, and removed emergency guard PASSED.');
   } finally {
     await killProcessTree(stgProc);
     fs.rmSync(stgPersist, { recursive: true, force: true });
   }
 
-  // Verify Production also disables emergency endpoint (404 ENDPOINT_DISABLED)
+  // Verify Production also returns 404 API_ROUTE_NOT_FOUND for removed emergency endpoint
   const prodPort = await getFreePort();
   const prodUrl = `http://127.0.0.1:${prodPort}`;
   const prodProc = spawn(
@@ -1105,8 +1096,6 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
       '127.0.0.1',
       '--var',
       'APP_ENV:production',
-      '--var',
-      `DEV_MASTER_EMERGENCY_KEY:${randomBytes(24).toString('hex')}`,
       '--show-interactive-dev-session=false',
     ],
     { detached: true, stdio: ['ignore', 'pipe', 'pipe'] }
@@ -1117,14 +1106,14 @@ async function runStagingAndProductionCorsAndEmergencySuite() {
     const prodEmergency = await fetch(`${prodUrl}/api/v1/auth/dev-master-emergency`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: prodUrl },
-      body: JSON.stringify({ identifier: 'bobgameak@gmail.com', emergencyKey: 'anything-here-123456' }),
+      body: JSON.stringify({ identifier: stgMasterEmail, emergencyKey: 'anything-here-123456' }),
     });
     const prodEmergencyJson = (await prodEmergency.json()) as { ok: boolean; error?: { code: string } };
     assert(
-      prodEmergency.status === 404 && prodEmergencyJson.error?.code === 'ENDPOINT_DISABLED',
-      `Emergency endpoint must return 404 ENDPOINT_DISABLED in production, got ${prodEmergency.status} ${prodEmergencyJson.error?.code}`
+      prodEmergency.status === 404 && prodEmergencyJson.error?.code === 'API_ROUTE_NOT_FOUND',
+      `Removed emergency endpoint must return 404 API_ROUTE_NOT_FOUND in production, got ${prodEmergency.status} ${prodEmergencyJson.error?.code}`
     );
-    console.log('Production emergency guard check PASSED (404 ENDPOINT_DISABLED).');
+    console.log('Production removed emergency guard check PASSED (404 API_ROUTE_NOT_FOUND).');
   } finally {
     await killProcessTree(prodProc);
   }

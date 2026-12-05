@@ -439,3 +439,282 @@ export interface ServiceDeskStaffMember {
   legalOriginalName: string;
   roles: string[];
 }
+
+// Phase 2: Finance Ledger types
+export type FinanceCurrency = 'TRY' | 'EUR' | 'GBP';
+export type FinancePaymentMethod = 'bank_transfer' | 'cash' | 'card' | 'other';
+export type FinanceScope = 'all' | 'A' | 'B';
+export type FinanceChargeKind = 'monthly_aidat' | 'additional' | 'adjustment';
+
+export interface FinanceApartmentSummaryItem {
+  apartmentId: string;
+  block: 'A' | 'B';
+  unitNumber: number;
+  floor: number | null;
+  layout: string | null;
+  ownerName: string | null;
+  occupantName: string | null;
+  defaultAidatKurus: number;
+  chargedTotalKurus: number;
+  chargedYearKurus: number;
+  paidTotalKurus: number;
+  paidYearKurus: number;
+  allocatedKurus: number;
+  outstandingKurus: number;
+  advanceKurus: number;
+  balanceKurus: number; // > 0 debt, < 0 credit/advance
+  overdueMonths: number;
+  lastPaymentDate: string | null;
+  lastReminderAt: string | null;
+}
+
+export interface FinanceSummaryResponse {
+  year: string;
+  currentPeriod: string;
+  periodFilter: string;
+  defaultAidatKurus: number;
+  kpis: {
+    totalApartments: number;
+    chargedPeriodKurus: number;
+    collectedPeriodKurus: number;
+    expensesPeriodKurus: number;
+    collectedYearKurus: number;
+    chargedYearKurus: number;
+    totalExpensesKurus: number;
+    totalReceivableKurus: number;
+    blockADebtKurus: number;
+    blockBDebtKurus: number;
+    debtorsCount: number;
+  };
+  monthlyChart: Array<{
+    periodKey: string;
+    incomeKurus: number;
+    expenseKurus: number;
+  }>;
+  debtors: FinanceApartmentSummaryItem[];
+  expenseCategories: string[];
+}
+
+export interface FinancePaymentInstructionsResponse {
+  apartmentId: string;
+  block: 'A' | 'B';
+  complexName: string;
+  bankRecipient: string;
+  bankName: string;
+  bankIban: string;
+  defaultAidatTry: number;
+  defaultAidatKurus: number;
+  reference: string;
+}
+
+export interface FinanceChargeItem {
+  id: string;
+  code: string;
+  apartmentId: string;
+  chargeKind: FinanceChargeKind;
+  periodKey: string;
+  date: string;
+  dueDate: string;
+  title: string;
+  comment: string | null;
+  originalCurrency: FinanceCurrency;
+  originalAmountMinor: number;
+  exchangeRateMicros: number;
+  amountTryKurus: number;
+  allocatedTryKurus: number;
+  remainingTryKurus: number;
+  status: 'active' | 'voided';
+  derivedState: 'paid' | 'partial' | 'unpaid' | 'voided';
+  voidedAt: string | null;
+  voidReason: string | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface FinancePaymentItem {
+  id: string;
+  code: string;
+  apartmentId: string;
+  date: string;
+  paymentDate: string;
+  periodKey: string;
+  method: FinancePaymentMethod;
+  comment: string | null;
+  originalCurrency: FinanceCurrency;
+  originalAmountMinor: number;
+  exchangeRateMicros: number;
+  amountTryKurus: number;
+  allocatedTryKurus: number;
+  unallocatedTryKurus: number;
+  status: 'posted' | 'reversed';
+  reversedAt: string | null;
+  reversalReason: string | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface FinanceApartmentLedgerRow {
+  id: string;
+  code: string;
+  kind: 'charge' | 'additional' | 'payment';
+  entryType: 'charge' | 'payment';
+  date: string;
+  periodKey: string;
+  title: string;
+  method: string;
+  originalCurrency: FinanceCurrency;
+  originalAmountMinor: number;
+  exchangeRateMicros: number;
+  amountTryKurus: number;
+  allocatedTryKurus: number;
+  remainingTryKurus?: number;
+  unallocatedTryKurus?: number;
+  status: string;
+  derivedState: string;
+  createdByName: string | null;
+  createdAt: string;
+  runningBalanceKurus: number;
+}
+
+export interface FinanceApartmentDetailResponse {
+  apartment: {
+    apartmentId: string;
+    block: 'A' | 'B';
+    unitNumber: number;
+    floor: number | null;
+    layout: string | null;
+    version: number;
+    defaultAidatKurus: number;
+    chargedTotalKurus: number;
+    chargedYearKurus: number;
+    paidTotalKurus: number;
+    paidYearKurus: number;
+    allocatedKurus: number;
+    outstandingKurus: number;
+    advanceKurus: number;
+    balanceKurus: number;
+    overdueMonths: number;
+    lastPaymentDate: string | null;
+  };
+  charges: FinanceChargeItem[];
+  payments: FinancePaymentItem[];
+  ledger: FinanceApartmentLedgerRow[];
+}
+
+export interface FinanceLedgerItem {
+  id: string;
+  code: string;
+  entryType: 'charge' | 'payment' | 'expense';
+  kind: 'charge' | 'additional' | 'payment' | 'expense';
+  chargeKind: FinanceChargeKind | null;
+  apartmentId: string | null;
+  block: 'A' | 'B' | 'COMPLEX';
+  date: string;
+  periodKey: string;
+  categoryCode: string;
+  title: string;
+  comment: string | null;
+  method: string;
+  originalCurrency: FinanceCurrency;
+  originalAmountMinor: number;
+  exchangeRateMicros: number;
+  amountTryKurus: number;
+  allocatedTryKurus: number;
+  remainingTryKurus?: number;
+  unallocatedTryKurus?: number;
+  status: 'active' | 'voided' | 'posted' | 'reversed';
+  reason: string | null;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface FinanceTransactionDetailAllocationCharge {
+  id: string;
+  paymentId: string;
+  receiptCode: string;
+  paymentDate: string;
+  method: string;
+  amountTryKurus: number;
+}
+
+export interface FinanceTransactionDetailAllocationPayment {
+  id: string;
+  chargeId: string;
+  chargeCode: string;
+  periodKey: string;
+  dueDate: string;
+  title: string;
+  amountTryKurus: number;
+}
+
+export type FinanceTransactionDetailResponse =
+  | {
+      entryType: 'charge';
+      id: string;
+      code: string;
+      apartmentId: string;
+      block: 'A' | 'B';
+      chargeKind: FinanceChargeKind;
+      date: string;
+      periodKey: string;
+      title: string;
+      comment: string | null;
+      originalCurrency: FinanceCurrency;
+      originalAmountMinor: number;
+      exchangeRateMicros: number;
+      amountTryKurus: number;
+      allocatedTryKurus: number;
+      remainingTryKurus: number;
+      status: 'active' | 'voided';
+      reason: string | null;
+      createdByName: string | null;
+      createdAt: string;
+      allocations: FinanceTransactionDetailAllocationCharge[];
+    }
+  | {
+      entryType: 'payment';
+      id: string;
+      code: string;
+      apartmentId: string;
+      block: 'A' | 'B';
+      method: FinancePaymentMethod;
+      date: string;
+      periodKey: string;
+      title: string;
+      comment: string | null;
+      originalCurrency: FinanceCurrency;
+      originalAmountMinor: number;
+      exchangeRateMicros: number;
+      amountTryKurus: number;
+      allocatedTryKurus: number;
+      unallocatedTryKurus: number;
+      status: 'posted' | 'reversed';
+      reason: string | null;
+      createdByName: string | null;
+      createdAt: string;
+      complexName: string;
+      allocations: FinanceTransactionDetailAllocationPayment[];
+    }
+  | {
+      entryType: 'expense';
+      id: string;
+      code: string;
+      apartmentId: null;
+      block: 'COMPLEX';
+      categoryCode: string;
+      method: FinancePaymentMethod;
+      date: string;
+      periodKey: string;
+      title: string;
+      comment: string | null;
+      originalCurrency: FinanceCurrency;
+      originalAmountMinor: number;
+      exchangeRateMicros: number;
+      amountTryKurus: number;
+      status: 'posted' | 'reversed';
+      reason: string | null;
+      createdByName: string | null;
+      createdAt: string;
+      allocations: [];
+    };
+

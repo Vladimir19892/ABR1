@@ -34,7 +34,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-primary/45 backdrop-blur-[2px] flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-primary/45 backdrop-blur-[2px] flex items-center justify-center abr1-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="abr1-modal-title"
@@ -42,8 +42,8 @@ export function Modal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className={`w-full min-w-0 ${maxWidthClass} bg-surface-card border border-outline rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col`}>
-        <div className="px-4 sm:px-5 py-4 border-b border-outline flex items-start justify-between gap-3 min-w-0">
+      <div className={`w-full min-w-0 ${maxWidthClass} bg-surface-card border border-outline rounded-2xl shadow-xl overflow-hidden abr1-modal-panel flex flex-col`}>
+        <div className="px-4 sm:px-5 py-3.5 border-b border-outline flex items-center justify-between gap-3 min-w-0">
           <div className="min-w-0 flex-1">
             <h2 id="abr1-modal-title" className="text-base font-bold text-primary break-words">
               {title}
@@ -53,10 +53,10 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-on-surface-muted hover:bg-surface hover:text-primary transition-colors shrink-0 cursor-pointer"
+            className="abr1-touch-target rounded-xl flex items-center justify-center text-on-surface-muted hover:bg-surface hover:text-primary transition-colors shrink-0 cursor-pointer"
             aria-label={t.common.close}
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
         <div className="p-4 sm:p-5 overflow-y-auto overflow-x-hidden min-w-0">{children}</div>

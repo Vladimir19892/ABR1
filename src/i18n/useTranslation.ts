@@ -10,13 +10,16 @@ import {
   Transaction,
 } from '../types/abr1';
 import {
+  formatCurrencyForLocale,
   formatDateForLocale,
   formatDateTimeForLocale,
+  formatMinorCurrencyForLocale,
   formatMonthShortForLocale,
   formatMonthYearForLocale,
   formatNumberForLocale,
   formatPercentForLocale,
   formatPluralForLocale,
+  formatRateMicros,
   formatTRYForLocale,
 } from '../utils/formatters';
 import {
@@ -50,6 +53,17 @@ export function useTranslation() {
       formatPluralForLocale(count, forms, language, extraParams),
     formatMoney: (amount: number, opts?: { signed?: boolean; invertSign?: boolean; fractionDigits?: number }) =>
       formatTRYForLocale(amount, language, opts),
+    formatCurrency: (
+      amount: number,
+      currency: 'TRY' | 'EUR' | 'GBP',
+      opts?: { signed?: boolean; invertSign?: boolean; fractionDigits?: number }
+    ) => formatCurrencyForLocale(amount, currency, language, opts),
+    formatMinorMoney: (
+      minorAmount: number,
+      currency: 'TRY' | 'EUR' | 'GBP' = 'TRY',
+      opts?: { signed?: boolean; invertSign?: boolean; fractionDigits?: number }
+    ) => formatMinorCurrencyForLocale(minorAmount, currency, language, opts),
+    formatRate: (micros: number) => formatRateMicros(micros, language),
     formatNumber: (value: number, opts?: Intl.NumberFormatOptions) =>
       formatNumberForLocale(value, language, opts),
     formatPercent: (percentValue: number, fractionDigits = 1) =>

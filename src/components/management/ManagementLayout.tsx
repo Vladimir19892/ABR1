@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   Building2,
@@ -59,6 +59,15 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [quickSearch, setQuickSearch] = useState('');
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileMenuOpen]);
 
   const openRequestsCount = serviceDeskRequests.filter(
     (r) => r.status !== 'CLOSED' && r.status !== 'CANCELLED'
@@ -193,29 +202,36 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
       ? t.serviceDesk.management.staffTitle
       : t.management.routeTitles[managementRoute];
 
-  const sidebarContent = (
-    <div className="flex flex-col h-full">
-      <div className="h-14 px-4 border-b border-outline flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
+  const sidebarContent = (isMobileDrawer: boolean) => (
+    <div className="flex flex-col h-full min-w-0">
+      <div
+        className={`${
+          isMobileDrawer ? 'abr1-drawer-header' : 'h-14 px-4'
+        } border-b border-outline flex items-center justify-between gap-2 min-w-0`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
           <BrandMark size={30} />
-          <div>
-            <div className="font-display font-bold text-sm text-primary leading-none">
+          <div className="min-w-0">
+            <div className="font-display font-bold text-sm text-primary leading-none truncate">
               {t.management.brandTitle}
             </div>
-            <div className="text-[11px] text-on-surface-muted mt-0.5">{t.management.brandSub}</div>
+            <div className="text-[11px] text-on-surface-muted mt-0.5 truncate">{t.management.brandSub}</div>
           </div>
         </div>
         <button
           type="button"
           onClick={() => setMobileMenuOpen(false)}
-          className="lg:hidden p-1.5 rounded-lg text-on-surface-muted hover:text-primary cursor-pointer"
+          className="lg:hidden abr1-touch-target rounded-xl flex items-center justify-center text-on-surface-muted hover:text-primary hover:bg-surface cursor-pointer shrink-0"
           aria-label={t.common.closeMenu}
         >
-          <X className="w-4 h-4" />
+          <X className="w-5 h-5" />
         </button>
       </div>
 
-      <nav className="flex-1 p-3 space-y-1 overflow-y-auto" aria-label={t.management.navAria}>
+      <nav
+        className={`flex-1 ${isMobileDrawer ? 'abr1-drawer-nav py-3' : 'p-3'} space-y-1 overflow-y-auto`}
+        aria-label={t.management.navAria}
+      >
         {navItems.map((item) => (
           <button
             key={item.id}
@@ -224,19 +240,19 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
               setManagementRoute(item.id);
               setMobileMenuOpen(false);
             }}
-            className={`w-full px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+            className={`w-full min-h-[44px] px-3 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
               item.active
                 ? 'bg-primary text-on-primary'
                 : 'text-on-surface-muted hover:text-primary hover:bg-surface'
             }`}
           >
-            <span className="flex items-center gap-2.5">
+            <span className="flex items-center gap-2.5 min-w-0">
               <item.Icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
+              <span className="truncate">{item.label}</span>
             </span>
             {item.badge ? (
               <span
-                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums ${
+                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${
                   item.active ? 'bg-white/20 text-white' : 'bg-warning-surface text-warning-text'
                 }`}
               >
@@ -247,29 +263,33 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
         ))}
       </nav>
 
-      <div className="p-3 border-t border-outline space-y-2">
+      <div
+        className={`${isMobileDrawer ? 'abr1-drawer-footer pt-3' : 'p-3'} border-t border-outline space-y-2`}
+      >
         {hasResidentPortalAccess && (
           <button
             type="button"
             onClick={() => {
+              setMobileMenuOpen(false);
               setResidentRoute('home');
               setPortalMode('resident');
             }}
-            className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="w-full min-h-[44px] px-3 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             <Home className="w-4 h-4 text-accent shrink-0" />
-            {format(t.management.backToResident, { apt: activeApartmentId })}
+            <span className="truncate">{format(t.management.backToResident, { apt: activeApartmentId })}</span>
           </button>
         )}
         <button
           type="button"
           onClick={() => {
+            setMobileMenuOpen(false);
             void logoutWithApi();
           }}
-          className="w-full px-3 py-2 rounded-xl border border-outline bg-surface hover:bg-danger-surface hover:text-danger text-xs font-semibold text-on-surface-muted flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-outline bg-surface hover:bg-danger-surface hover:text-danger text-xs font-semibold text-on-surface-muted flex items-center justify-center gap-2 transition-colors cursor-pointer"
         >
           <LogOut className="w-3.5 h-3.5 rtl:rotate-180 shrink-0" />
-          {t.profile.signOutBtn}
+          <span className="truncate">{t.profile.signOutBtn}</span>
         </button>
         <div className="px-2 pt-1 text-[11px] text-on-surface-muted truncate">
           {authUser?.legalOriginalName ?? t.management.managerLine}
@@ -279,62 +299,66 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface flex min-w-0 overflow-x-clip">
+    <div className="min-h-[100dvh] bg-surface text-on-surface flex min-w-0 overflow-x-clip">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-60 bg-surface-card border-e border-outline shrink-0 sticky top-0 h-screen">
-        {sidebarContent}
+      <aside className="hidden lg:block w-60 bg-surface-card border-e border-outline shrink-0 sticky top-0 h-[100dvh] abr1-sidebar-desktop">
+        {sidebarContent(false)}
       </aside>
 
-      {/* Mobile Drawer */}
+      {/* Mobile & Tablet Drawer */}
       {mobileMenuOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-50 bg-primary/40 flex"
+          className="lg:hidden fixed inset-0 z-50 bg-primary/40 backdrop-blur-[1px] flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.management.navAria}
           onClick={(e) => {
             if (e.target === e.currentTarget) setMobileMenuOpen(false);
           }}
         >
-          <aside className="w-64 max-w-[85vw] bg-surface-card h-full border-e border-outline shadow-xl">
-            {sidebarContent}
+          <aside className="w-72 max-w-[85vw] bg-surface-card h-full border-e border-outline shadow-xl">
+            {sidebarContent(true)}
           </aside>
         </div>
       )}
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 h-14 bg-surface-card/95 backdrop-blur-sm border-b border-outline px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
+        <header className="sticky top-0 z-30 abr1-header-bar bg-surface-card/95 backdrop-blur-sm border-b border-outline flex items-center justify-between gap-2.5 sm:gap-3 min-w-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden w-9 h-9 rounded-lg border border-outline flex items-center justify-center text-primary cursor-pointer shrink-0"
+              aria-expanded={mobileMenuOpen}
+              className="lg:hidden abr1-touch-primary rounded-xl border border-outline bg-surface hover:bg-accent-surface/60 flex items-center justify-center text-primary cursor-pointer shrink-0 transition-colors"
               aria-label={t.common.openMenu}
             >
-              <Menu className="w-4 h-4" />
+              <Menu className="w-5 h-5" />
             </button>
-            <div className="text-sm font-bold text-primary truncate min-w-0">
+            <div className="text-sm sm:text-base font-bold text-primary truncate min-w-0">
               {currentRouteTitle}
             </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <form onSubmit={handleSearchSubmit} className="hidden sm:block relative w-48 md:w-64">
-              <Search className="w-3.5 h-3.5 text-on-surface-muted absolute start-3 top-2.5" />
+            <form onSubmit={handleSearchSubmit} className="hidden md:block relative w-48 lg:w-64">
+              <Search className="w-3.5 h-3.5 text-on-surface-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={quickSearch}
                 onChange={(e) => setQuickSearch(e.target.value)}
                 placeholder={t.management.searchPlaceholder}
-                className="w-full ps-8 pe-3 py-1.5 rounded-lg border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
+                className="w-full min-h-[38px] ps-8 pe-3 py-1.5 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
               />
             </form>
 
-            <div className="flex items-center gap-1 px-2 py-1 rounded-lg border border-outline bg-surface max-w-[118px] sm:max-w-none">
+            <div className="flex items-center gap-1 min-h-[44px] md:min-h-[38px] px-2.5 rounded-xl border border-outline bg-surface max-w-[116px] sm:max-w-none shrink-0">
               <Globe className="w-3.5 h-3.5 text-secondary shrink-0" aria-hidden="true" />
               <select
                 value={lang}
                 onChange={(e) => setLanguage(e.target.value as LanguageCode)}
                 aria-label={t.common.languageAria}
-                className="bg-transparent text-xs font-semibold text-primary focus:outline-none cursor-pointer min-w-0 max-w-full truncate"
+                className="bg-transparent text-xs font-semibold text-primary focus:outline-none cursor-pointer min-w-0 max-w-full truncate min-h-[44px] md:min-h-[38px]"
               >
                 {SUPPORTED_LANGUAGES.map((code) => (
                   <option key={code} value={code}>
@@ -344,13 +368,15 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
               </select>
             </div>
 
-            <span className="hidden md:inline text-xs font-medium text-on-surface-muted tabular-nums">
+            <span className="hidden xl:inline text-xs font-medium text-on-surface-muted tabular-nums whitespace-nowrap">
               {formatDate(getTodayFormatted())}
             </span>
           </div>
         </header>
 
-        <main className="flex-1 min-w-0 p-3 sm:p-6 max-w-[1200px] w-full mx-auto">{children}</main>
+        <main className="flex-1 min-w-0 abr1-management-main max-w-[1200px] w-full mx-auto abr1-cq">
+          {children}
+        </main>
       </div>
     </div>
   );

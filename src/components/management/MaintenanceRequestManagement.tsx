@@ -407,7 +407,7 @@ export function MaintenanceRequestManagement() {
         <button
           type="button"
           onClick={() => setManagementRoute('maintenance')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer min-h-[44px]"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           {t.serviceDesk.management.backToDesk}
@@ -425,7 +425,7 @@ export function MaintenanceRequestManagement() {
         <button
           type="button"
           onClick={() => setManagementRoute('maintenance')}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer min-h-[44px]"
         >
           <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
           {t.serviceDesk.management.backToDesk}
@@ -446,7 +446,7 @@ export function MaintenanceRequestManagement() {
       <button
         type="button"
         onClick={() => setManagementRoute('maintenance')}
-        className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-primary cursor-pointer min-h-[44px]"
       >
         <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
         {t.serviceDesk.management.backToDesk}
@@ -482,7 +482,7 @@ export function MaintenanceRequestManagement() {
                   <span>·</span>
                   <span className="break-words">{req.authorName}</span>
                 </div>
-                <h1 className="text-lg font-bold text-primary mt-1 break-words">{req.title}</h1>
+                <h1 className="abr1-page-title font-bold text-primary mt-1 break-words">{req.title}</h1>
               </div>
               <ServiceDeskStatusLabel status={req.status} />
             </div>
@@ -584,7 +584,7 @@ export function MaintenanceRequestManagement() {
                   <button
                     type="submit"
                     disabled={busy || !updateMsg.trim()}
-                    className="w-full sm:w-auto justify-center shrink-0 px-4 py-2 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="w-full sm:w-auto justify-center shrink-0 px-4 py-2 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer abr1-touch-chip"
                   >
                     <Send className="w-3.5 h-3.5 shrink-0" />
                     {t.serviceDesk.management.postUpdateBtn}
@@ -665,7 +665,7 @@ export function MaintenanceRequestManagement() {
                   type="button"
                   disabled={busy}
                   onClick={() => void handleStatusUpdate()}
-                  className="w-full py-2.5 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold cursor-pointer abr1-touch-chip"
                 >
                   {t.serviceDesk.management.updateStatusBtn}
                 </button>
@@ -684,7 +684,7 @@ export function MaintenanceRequestManagement() {
                   <select
                     value={nextPriority}
                     onChange={(e) => setNextPriority(e.target.value as ServiceDeskPriority)}
-                    className="w-full min-w-0 sm:flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+                    className="w-full min-w-0 sm:flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary abr1-touch-chip"
                   >
                     {PRIORITIES.map((p) => (
                       <option key={p} value={p}>
@@ -696,7 +696,7 @@ export function MaintenanceRequestManagement() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handlePriorityUpdate()}
-                    className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-2 rounded-xl bg-accent hover:bg-secondary disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                    className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-2 rounded-xl bg-accent hover:bg-secondary disabled:opacity-60 text-white text-xs font-semibold cursor-pointer abr1-touch-chip"
                   >
                     {t.serviceDesk.management.updatePriorityBtn}
                   </button>
@@ -714,7 +714,7 @@ export function MaintenanceRequestManagement() {
                   <select
                     value={nextAssigneeId}
                     onChange={(e) => setNextAssigneeId(e.target.value)}
-                    className="w-full min-w-0 sm:flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+                    className="w-full min-w-0 sm:flex-1 px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary abr1-touch-chip"
                   >
                     <option value="">{t.serviceDesk.management.unassignedOption}</option>
                     {staffList.map((s) => (
@@ -727,7 +727,7 @@ export function MaintenanceRequestManagement() {
                     type="button"
                     disabled={busy}
                     onClick={() => void handleAssign()}
-                    className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface disabled:opacity-60 text-primary text-xs font-semibold cursor-pointer"
+                    className="w-full sm:w-auto justify-center shrink-0 px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface disabled:opacity-60 text-primary text-xs font-semibold cursor-pointer abr1-touch-chip"
                   >
                     {t.serviceDesk.management.assignBtn}
                   </button>

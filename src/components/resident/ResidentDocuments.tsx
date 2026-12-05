@@ -47,7 +47,7 @@ export function ResidentDocuments() {
   return (
     <div className="space-y-5 min-w-0">
       <div className="min-w-0">
-        <h1 className="text-xl font-bold text-primary break-words">{t.documents.title}</h1>
+        <h1 className="abr1-page-title font-bold text-primary break-words">{t.documents.title}</h1>
         <p className="text-xs text-on-surface-muted mt-0.5">
           {format(t.documents.subtitle, { apt: apt.id })}
         </p>
@@ -55,13 +55,13 @@ export function ResidentDocuments() {
 
       <div className="bg-surface-card border border-outline rounded-2xl p-4 space-y-3 min-w-0">
         <div className="relative min-w-0">
-          <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" />
+          <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.documents.searchPlaceholder}
-            className="w-full min-w-0 ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
+            className="w-full min-w-0 min-h-[44px] ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs text-primary focus:outline-none focus:border-accent focus:bg-surface-card"
           />
         </div>
 
@@ -71,7 +71,7 @@ export function ResidentDocuments() {
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`abr1-touch-chip px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                 category === cat
                   ? 'bg-primary text-on-primary'
                   : 'bg-surface border border-outline text-on-surface-muted hover:text-primary'

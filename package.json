@@ -13,12 +13,14 @@
     "verify:i18n": "tsx scripts/verify-i18n.ts",
     "d1:migrate:local": "wrangler d1 migrations apply abr1-local --local",
     "cf:check": "wrangler deploy --dry-run --env staging && wrangler deploy --dry-run --env production",
+    "cf:check:staging": "wrangler deploy --dry-run --env staging",
     "worker:dev": "wrangler dev --local --port 8787",
     "bootstrap:manager": "tsx scripts/bootstrap-manager.ts",
     "bootstrap:dev-accounts": "tsx scripts/bootstrap-dev-accounts.ts",
     "inspect:staging-accounts": "tsx scripts/bootstrap-dev-accounts.ts --inspect-staging",
     "bootstrap:staging-accounts": "tsx scripts/bootstrap-dev-accounts.ts --apply-staging",
     "verify:staging-accounts": "tsx scripts/verify-staging-accounts.ts",
+    "test:rate-limit": "tsx scripts/test-rate-limit-concurrency.ts",
     "test:stage2": "tsx scripts/test-stage2.ts",
     "test:stage3": "tsx scripts/test-stage3.ts",
     "test:stage4": "tsx scripts/test-stage4.ts",
@@ -27,12 +29,10 @@
   },
   "dependencies": {
     "@fontsource/vazirmatn": "^5.3.0",
-    "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-react": "^6.1.1",
     "argon2-wasm-edge": "^1.0.23",
     "dotenv": "^17.2.3",
-    "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.1",
@@ -41,7 +41,6 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261128.1",
-    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
@@ -51,6 +50,6 @@
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
-    "wrangler": "^4.169.0"
+    "wrangler": "^4.171.0"
   }
 }

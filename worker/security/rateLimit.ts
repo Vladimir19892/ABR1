@@ -75,38 +75,78 @@ export async function recordRateLimitHit(
 ): Promise<{ attemptCount: number; blockedUntil: string | null }> {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
+  const windowCutoffIso = new Date(nowMs - windowSeconds * 1000).toISOString();
+  const lockUntilIso = new Date(nowMs + lockDurationSeconds * 1000).toISOString();
+  const initialBlockedUntil = maxAttempts <= 1 ? lockUntilIso : null;
 
-  const existing = await env.DB.prepare(
-    'SELECT key, window_started_at, attempt_count, blocked_until FROM auth_rate_limits WHERE key = ? LIMIT 1'
-  )
-    .bind(key)
-    .first<RateLimitRow>();
-
-  const windowExpired =
-    !existing ||
-    !Number.isFinite(Date.parse(existing.window_started_at)) ||
-    nowMs - Date.parse(existing.window_started_at) >= windowSeconds * 1000;
-
-  const nextCount = windowExpired ? 1 : existing.attempt_count + 1;
-  const nextWindowStart = windowExpired ? nowIso : existing.window_started_at;
-  const blockedUntil =
-    nextCount >= maxAttempts
-      ? new Date(nowMs + lockDurationSeconds * 1000).toISOString()
-      : null;
-
-  await env.DB.prepare(
+  const row = await env.DB.prepare(
     `INSERT INTO auth_rate_limits (key, window_started_at, attempt_count, blocked_until, updated_at)
-     VALUES (?, ?, ?, ?, ?)
+     VALUES (?, ?, 1, ?, ?)
      ON CONFLICT(key) DO UPDATE SET
-       window_started_at = excluded.window_started_at,
-       attempt_count = excluded.attempt_count,
-       blocked_until = excluded.blocked_until,
-       updated_at = excluded.updated_at`
+       window_started_at = CASE
+         WHEN (
+           julianday(auth_rate_limits.window_started_at) IS NULL
+           OR julianday(auth_rate_limits.window_started_at) <= julianday(?)
+         ) AND (
+           auth_rate_limits.blocked_until IS NULL
+           OR julianday(auth_rate_limits.blocked_until) IS NULL
+           OR julianday(auth_rate_limits.blocked_until) <= julianday(?)
+         )
+         THEN excluded.window_started_at
+         ELSE auth_rate_limits.window_started_at
+       END,
+       attempt_count = CASE
+         WHEN (
+           julianday(auth_rate_limits.window_started_at) IS NULL
+           OR julianday(auth_rate_limits.window_started_at) <= julianday(?)
+         ) AND (
+           auth_rate_limits.blocked_until IS NULL
+           OR julianday(auth_rate_limits.blocked_until) IS NULL
+           OR julianday(auth_rate_limits.blocked_until) <= julianday(?)
+         )
+         THEN 1
+         ELSE auth_rate_limits.attempt_count + 1
+       END,
+       blocked_until = CASE
+         WHEN (
+           julianday(auth_rate_limits.window_started_at) IS NULL
+           OR julianday(auth_rate_limits.window_started_at) <= julianday(?)
+         ) AND (
+           auth_rate_limits.blocked_until IS NULL
+           OR julianday(auth_rate_limits.blocked_until) IS NULL
+           OR julianday(auth_rate_limits.blocked_until) <= julianday(?)
+         )
+         THEN excluded.blocked_until
+         WHEN auth_rate_limits.attempt_count + 1 >= ? THEN ?
+         WHEN auth_rate_limits.blocked_until IS NOT NULL
+           AND julianday(auth_rate_limits.blocked_until) > julianday(?)
+         THEN auth_rate_limits.blocked_until
+         ELSE NULL
+       END,
+       updated_at = excluded.updated_at
+     RETURNING attempt_count, blocked_until`
   )
-    .bind(key, nextWindowStart, nextCount, blockedUntil, nowIso)
-    .run();
+    .bind(
+      key,
+      nowIso,
+      initialBlockedUntil,
+      nowIso,
+      windowCutoffIso,
+      nowIso,
+      windowCutoffIso,
+      nowIso,
+      windowCutoffIso,
+      nowIso,
+      maxAttempts,
+      lockUntilIso,
+      nowIso
+    )
+    .first<{ attempt_count: number; blocked_until: string | null }>();
 
-  return { attemptCount: nextCount, blockedUntil };
+  return {
+    attemptCount: Number(row?.attempt_count ?? 1),
+    blockedUntil: row?.blocked_until ?? initialBlockedUntil,
+  };
 }
 
 export async function clearRateLimit(env: Env, key: string): Promise<void> {

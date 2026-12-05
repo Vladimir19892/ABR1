@@ -1,19 +1,24 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   AlertTriangle,
   ArrowRight,
   Building2,
   CreditCard,
+  Loader2,
   TrendingDown,
   TrendingUp,
   Users,
   Wrench,
 } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
+import { getFinanceLedger, getFinanceSummary } from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
-import { getTodayFormatted } from '../../utils/formatters';
+import type { FinanceLedgerItem, FinancePaymentMethod, FinanceSummaryResponse } from '../../types/abr1';
+import { getCurrentPeriodKey, getTodayFormatted } from '../../utils/formatters';
+import { AdaptiveDataView } from '../common/AdaptiveDataView';
 
-const MONTHLY_CHART = [
+const FALLBACK_CHART = [
   { periodKey: '2026-06', income: 91200, expense: 64500 },
   { periodKey: '2026-07', income: 93600, expense: 71200 },
   { periodKey: '2026-08', income: 96000, expense: 74000 },
@@ -22,12 +27,27 @@ const MONTHLY_CHART = [
   { periodKey: '2026-11', income: 86400, expense: 61850 },
 ];
 
+type PeriodMode = 'month' | 'quarter' | 'year' | 'all';
+
+function buildPeriodQuery(mode: PeriodMode, currentPeriod: string): string {
+  const year = currentPeriod.slice(0, 4);
+  const month = Number(currentPeriod.slice(5, 7)) || 1;
+  const quarter = Math.ceil(month / 3);
+  if (mode === 'month') return currentPeriod;
+  if (mode === 'quarter') return `${year}-Q${quarter}`;
+  if (mode === 'year') return year;
+  return 'all';
+}
+
 export function ManagementOverview() {
   const {
+    authUser,
     apartments,
     transactions,
     serviceDeskRequests,
     hasServiceDeskAccess,
+    financeVersion,
+    handleApiUnauthorized,
     setManagementRoute,
     setSelectedAdminApartmentId,
     setSelectedRequestId,
@@ -37,70 +57,225 @@ export function ManagementOverview() {
     t,
     format,
     formatMoney,
+    formatMinorMoney,
+    formatRate,
     formatDate,
     formatMonthShort,
+    formatMonthYear,
     formatNumber,
     formatPercent,
     plural,
     localizeTx,
   } = useTranslation();
 
-  const [period, setPeriod] = useState<'2026-11' | '2026-Q4' | '2026'>('2026-11');
+  const isFinanceStaff = Boolean(
+    authUser && (authUser.roles.includes('MANAGER') || authUser.roles.includes('ACCOUNTANT'))
+  );
+  const isAuthenticatedNonFinance = Boolean(authUser && !isFinanceStaff);
 
+  const currentPeriod = useMemo(() => getCurrentPeriodKey(), []);
+  const currentYear = currentPeriod.slice(0, 4);
+  const currentQuarter = Math.ceil((Number(currentPeriod.slice(5, 7)) || 1) / 3);
+
+  const [periodMode, setPeriodMode] = useState<PeriodMode>('month');
+  const [summary, setSummary] = useState<FinanceSummaryResponse | null>(null);
+  const [recentApiPayments, setRecentApiPayments] = useState<FinanceLedgerItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(isFinanceStaff);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const periodQuery = useMemo(
+    () => buildPeriodQuery(periodMode, currentPeriod),
+    [periodMode, currentPeriod]
+  );
+
+  const loadFinanceOverview = useCallback(async () => {
+    if (!isFinanceStaff) {
+      setLoading(false);
+      setLoadError(null);
+      return;
+    }
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const [summaryRes, paymentsRes] = await Promise.all([
+        getFinanceSummary(periodQuery),
+        getFinanceLedger({ kind: 'payment', includeReversed: false }),
+      ]);
+      if (!summaryRes.ok) {
+        if (summaryRes.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setLoadError(summaryRes.message || t.management.overview.financeLoadError);
+        return;
+      }
+      if (!paymentsRes.ok) {
+        if (paymentsRes.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setLoadError(paymentsRes.message || t.management.overview.financeLoadError);
+        return;
+      }
+      setSummary(summaryRes.data);
+      setRecentApiPayments(paymentsRes.data.items.slice(0, 5));
+    } catch {
+      setLoadError(t.management.overview.financeLoadError);
+    } finally {
+      setLoading(false);
+    }
+  }, [handleApiUnauthorized, isFinanceStaff, periodQuery, t.management.overview.financeLoadError]);
+
+  useEffect(() => {
+    void loadFinanceOverview();
+  }, [loadFinanceOverview, financeVersion]);
+
+  // Local fallback metrics for unauthenticated demo mode
   const occupiedCount = apartments.filter((a) => a.occupancy !== 'Свободна').length;
-  const totalDebt = apartments.reduce((s, a) => s + (a.balance > 0 ? a.balance : 0), 0);
-  const blockADebt = apartments
+  const fallbackTotalDebt = apartments.reduce((s, a) => s + (a.balance > 0 ? a.balance : 0), 0);
+  const fallbackBlockADebt = apartments
     .filter((a) => a.block === 'A' && a.balance > 0)
     .reduce((s, a) => s + a.balance, 0);
-  const blockBDebt = apartments
+  const fallbackBlockBDebt = apartments
     .filter((a) => a.block === 'B' && a.balance > 0)
     .reduce((s, a) => s + a.balance, 0);
-  const debtorsCount = apartments.filter((a) => a.balance > 0).length;
-
-  const extraPaymentsNov = transactions
-    .filter((item) => item.kind === 'payment' && item.periodKey === '2026-11')
-    .reduce((s, item) => s + item.amount, 0);
-  const collectedNov = Math.max(86400, 76750 + extraPaymentsNov);
-  const expensesNov = transactions
+  const fallbackDebtors = apartments.filter((a) => a.balance > 0);
+  const fallbackCollectedNov = Math.max(
+    86400,
+    76750 +
+      transactions
+        .filter((item) => item.kind === 'payment' && item.periodKey === '2026-11')
+        .reduce((s, item) => s + item.amount, 0)
+  );
+  const fallbackExpensesNov = transactions
     .filter((item) => item.kind === 'expense' && item.periodKey === '2026-11')
     .reduce((s, item) => s + item.amount, 33600);
+  const fallbackRecentPayments = transactions.filter((item) => item.kind === 'payment').slice(0, 5);
 
   const openReqs = hasServiceDeskAccess
     ? serviceDeskRequests.filter((r) => r.status !== 'CLOSED' && r.status !== 'CANCELLED')
     : [];
-  const recentPayments = transactions.filter((item) => item.kind === 'payment').slice(0, 5);
-  const debtorApts = apartments.filter((a) => a.balance > 0);
 
-  const maxChartVal = 100000;
-  const occupancyPct = Math.round((occupiedCount / apartments.length) * 100);
+  const totalApartmentsCount = isFinanceStaff && summary ? summary.kpis.totalApartments : apartments.length;
+  const occupancyPct = totalApartmentsCount > 0 ? Math.round((occupiedCount / totalApartmentsCount) * 100) : 0;
+
   const periodShort =
-    period === '2026-11'
-      ? t.management.overview.periodNovShort
-      : period === '2026-Q4'
-      ? t.management.overview.periodQ4Short
-      : t.management.overview.periodYearShort;
+    periodMode === 'month'
+      ? formatMonthShort(currentPeriod)
+      : periodMode === 'quarter'
+      ? `Q${currentQuarter}`
+      : periodMode === 'year'
+      ? formatNumber(Number(currentYear), { useGrouping: false })
+      : t.management.overview.periodAllYearLabel;
+
+  const chartBars = useMemo(() => {
+    if (isFinanceStaff && summary) {
+      return summary.monthlyChart.map((b) => ({
+        periodKey: b.periodKey,
+        income: b.incomeKurus / 100,
+        expense: b.expenseKurus / 100,
+      }));
+    }
+    return FALLBACK_CHART;
+  }, [isFinanceStaff, summary]);
+
+  const maxChartVal = useMemo(() => {
+    const peak = Math.max(
+      10000,
+      ...chartBars.flatMap((b) => [b.income, b.expense])
+    );
+    return Math.ceil(peak * 1.15);
+  }, [chartBars]);
+
+  const totalDebtDisplay = isFinanceStaff && summary ? summary.kpis.totalReceivableKurus / 100 : fallbackTotalDebt;
+  const blockADebtDisplay = isFinanceStaff && summary ? summary.kpis.blockADebtKurus / 100 : fallbackBlockADebt;
+  const blockBDebtDisplay = isFinanceStaff && summary ? summary.kpis.blockBDebtKurus / 100 : fallbackBlockBDebt;
+  const debtorsCountDisplay = isFinanceStaff && summary ? summary.kpis.debtorsCount : fallbackDebtors.length;
+
+  const collectedPeriodTry =
+    isFinanceStaff && summary
+      ? summary.kpis.collectedPeriodKurus / 100
+      : periodMode === 'year' || periodMode === 'all'
+      ? fallbackCollectedNov * 11
+      : periodMode === 'quarter'
+      ? fallbackCollectedNov * 2
+      : fallbackCollectedNov;
+
+  const expensesPeriodTry =
+    isFinanceStaff && summary
+      ? summary.kpis.expensesPeriodKurus / 100
+      : periodMode === 'year' || periodMode === 'all'
+      ? fallbackExpensesNov * 11
+      : periodMode === 'quarter'
+      ? fallbackExpensesNov * 2
+      : fallbackExpensesNov;
+
+  const collectedSubText =
+    isFinanceStaff && summary
+      ? format(t.management.overview.collectedYearSub, {
+          year: formatNumber(Number(summary.year), { useGrouping: false }),
+          amount: formatMinorMoney(summary.kpis.collectedYearKurus, 'TRY'),
+        })
+      : format(t.management.overview.kpiCollectionTarget, { pct: formatPercent(90, 0) });
 
   return (
     <div className="space-y-6 min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
         <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-bold text-primary break-words">{t.management.overview.title}</h1>
+          <h1 className="abr1-page-title font-bold text-primary break-words">{t.management.overview.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">{t.management.overview.subtitle}</p>
         </div>
 
-        <select
-          value={period}
-          onChange={(e) => setPeriod(e.target.value as typeof period)}
-          aria-label={t.management.overview.periodAria}
-          className="self-start max-w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-xs font-semibold text-primary"
-        >
-          <option value="2026-11">{t.management.overview.periodNov}</option>
-          <option value="2026-Q4">{t.management.overview.periodQ4}</option>
-          <option value="2026">{t.management.overview.periodYear}</option>
-        </select>
+        {!isAuthenticatedNonFinance && (
+          <select
+            value={periodMode}
+            onChange={(e) => setPeriodMode(e.target.value as PeriodMode)}
+            aria-label={t.management.overview.periodAria}
+            className="self-start max-w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-xs font-semibold text-primary abr1-touch-chip"
+          >
+            <option value="month">
+              {formatMonthYear(currentPeriod)} ({t.management.overview.periodCurrentLabel})
+            </option>
+            <option value="quarter">
+              Q{currentQuarter} {formatNumber(Number(currentYear), { useGrouping: false })}
+            </option>
+            <option value="year">
+              {format(t.common.yearLabel, {
+                year: formatNumber(Number(currentYear), { useGrouping: false }),
+              })}
+            </option>
+            <option value="all">{t.management.overview.periodAllYearLabel}</option>
+          </select>
+        )}
       </div>
 
-      {/* 6 KPI Cards */}
+      {isFinanceStaff && loading && !summary && (
+        <div className="p-6 bg-surface-card border border-outline rounded-2xl flex items-center justify-center gap-2 text-xs text-on-surface-muted">
+          <Loader2 className="w-4 h-4 animate-spin text-secondary shrink-0" />
+          <span>{t.management.overview.financeLoading}</span>
+        </div>
+      )}
+
+      {isFinanceStaff && loadError && (
+        <div
+          className="p-4 rounded-2xl bg-danger-surface/60 border border-danger/30 text-danger text-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+          role="alert"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="break-words">{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadFinanceOverview()}
+            className="self-start sm:self-center px-3.5 py-2 rounded-xl bg-surface-card border border-danger/30 font-semibold text-danger cursor-pointer abr1-touch-chip shrink-0"
+          >
+            {t.management.finances.retryBtn}
+          </button>
+        </div>
+      )}
+
+      {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
         <button
           type="button"
@@ -111,8 +286,8 @@ export function ManagementOverview() {
             <span>{t.management.overview.kpiTotalApartments}</span>
             <Building2 className="w-4 h-4 text-secondary" />
           </div>
-          <div className="text-2xl font-bold text-primary mt-1.5 tabular-nums">
-            {formatNumber(apartments.length)}
+          <div className="abr1-kpi-value font-bold text-primary mt-1.5 tabular-nums">
+            {formatNumber(totalApartmentsCount)}
           </div>
           <div className="text-xs text-on-surface-muted mt-1">
             {format(t.management.overview.kpiBlocksSplit, {
@@ -131,9 +306,9 @@ export function ManagementOverview() {
             <span>{t.management.overview.kpiOccupancy}</span>
             <Users className="w-4 h-4 text-accent" />
           </div>
-          <div className="text-2xl font-bold text-primary mt-1.5 tabular-nums">
+          <div className="abr1-kpi-value font-bold text-primary mt-1.5 tabular-nums">
             <bdi dir="ltr">
-              {formatNumber(occupiedCount)} / {formatNumber(apartments.length)}
+              {formatNumber(occupiedCount)} / {formatNumber(totalApartmentsCount)}
             </bdi>
           </div>
           <div className="text-xs text-on-surface-muted mt-1 tabular-nums">
@@ -143,60 +318,58 @@ export function ManagementOverview() {
           </div>
         </button>
 
-        <button
-          type="button"
-          onClick={() => setManagementRoute('finances-debts')}
-          className="bg-surface-card border border-outline hover:border-danger rounded-2xl p-4 text-start transition-colors cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-xs text-on-surface-muted">
-            <span>{t.management.overview.kpiTotalDebt}</span>
-            <AlertTriangle className="w-4 h-4 text-danger" />
-          </div>
-          <div className="text-2xl font-bold text-danger mt-1.5 tabular-nums">
-            <bdi dir="ltr">{formatMoney(totalDebt)}</bdi>
-          </div>
-          <div className="text-xs text-on-surface-muted mt-1 tabular-nums">
-            {format(t.management.overview.kpiDebtorsCount, {
-              text: plural(debtorsCount, t.plurals.apartments),
-            })}
-          </div>
-        </button>
+        {!isAuthenticatedNonFinance && (
+          <>
+            <button
+              type="button"
+              onClick={() => setManagementRoute('finances-debts')}
+              className="bg-surface-card border border-outline hover:border-danger rounded-2xl p-4 text-start transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-xs text-on-surface-muted">
+                <span>{t.management.overview.kpiTotalDebt}</span>
+                <AlertTriangle className="w-4 h-4 text-danger" />
+              </div>
+              <div className="abr1-kpi-value font-bold text-danger mt-1.5 tabular-nums">
+                <bdi dir="ltr">{formatMoney(totalDebtDisplay)}</bdi>
+              </div>
+              <div className="text-xs text-on-surface-muted mt-1 tabular-nums">
+                {format(t.management.overview.kpiDebtorsCount, {
+                  text: plural(debtorsCountDisplay, t.plurals.apartments),
+                })}
+              </div>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => setManagementRoute('finances-payments')}
-          className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 text-start transition-colors cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-xs text-on-surface-muted">
-            <span>{format(t.management.overview.kpiCollected, { period: periodShort })}</span>
-            <TrendingUp className="w-4 h-4 text-success" />
-          </div>
-          <div className="text-2xl font-bold text-success mt-1.5 tabular-nums">
-            <bdi dir="ltr">
-              {formatMoney(period === '2026' ? collectedNov * 11 : period === '2026-Q4' ? collectedNov * 2 : collectedNov)}
-            </bdi>
-          </div>
-          <div className="text-xs text-on-surface-muted mt-1">
-            {format(t.management.overview.kpiCollectionTarget, { pct: formatPercent(90, 0) })}
-          </div>
-        </button>
+            <button
+              type="button"
+              onClick={() => setManagementRoute('finances-payments')}
+              className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 text-start transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-xs text-on-surface-muted">
+                <span>{format(t.management.overview.kpiCollected, { period: periodShort })}</span>
+                <TrendingUp className="w-4 h-4 text-success" />
+              </div>
+              <div className="abr1-kpi-value font-bold text-success mt-1.5 tabular-nums">
+                <bdi dir="ltr">{formatMoney(collectedPeriodTry)}</bdi>
+              </div>
+              <div className="text-xs text-on-surface-muted mt-1 tabular-nums">{collectedSubText}</div>
+            </button>
 
-        <button
-          type="button"
-          onClick={() => setManagementRoute('finances-expenses')}
-          className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 text-start transition-colors cursor-pointer"
-        >
-          <div className="flex items-center justify-between text-xs text-on-surface-muted">
-            <span>{t.management.overview.kpiExpenses}</span>
-            <TrendingDown className="w-4 h-4 text-secondary" />
-          </div>
-          <div className="text-2xl font-bold text-primary mt-1.5 tabular-nums">
-            <bdi dir="ltr">
-              {formatMoney(period === '2026' ? expensesNov * 11 : period === '2026-Q4' ? expensesNov * 2 : expensesNov)}
-            </bdi>
-          </div>
-          <div className="text-xs text-on-surface-muted mt-1">{t.management.overview.kpiExpensesSub}</div>
-        </button>
+            <button
+              type="button"
+              onClick={() => setManagementRoute('finances-expenses')}
+              className="bg-surface-card border border-outline hover:border-secondary rounded-2xl p-4 text-start transition-colors cursor-pointer"
+            >
+              <div className="flex items-center justify-between text-xs text-on-surface-muted">
+                <span>{t.management.overview.kpiExpenses}</span>
+                <TrendingDown className="w-4 h-4 text-secondary" />
+              </div>
+              <div className="abr1-kpi-value font-bold text-primary mt-1.5 tabular-nums">
+                <bdi dir="ltr">{formatMoney(expensesPeriodTry)}</bdi>
+              </div>
+              <div className="text-xs text-on-surface-muted mt-1">{t.management.overview.kpiExpensesSub}</div>
+            </button>
+          </>
+        )}
 
         {hasServiceDeskAccess && (
           <button
@@ -208,7 +381,7 @@ export function ManagementOverview() {
               <span>{t.management.overview.kpiOpenRequests}</span>
               <Wrench className="w-4 h-4 text-warning-text" />
             </div>
-            <div className="text-2xl font-bold text-primary mt-1.5 tabular-nums">
+            <div className="abr1-kpi-value font-bold text-primary mt-1.5 tabular-nums">
               {formatNumber(openReqs.length)}
             </div>
             <div className="text-xs text-on-surface-muted mt-1">{t.management.overview.kpiOpenRequestsSub}</div>
@@ -216,174 +389,325 @@ export function ManagementOverview() {
         )}
       </div>
 
-      {/* Chart + Debt by Block */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
-        <section className="lg:col-span-7 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <div className="min-w-0">
-              <h2 className="text-base font-bold text-primary">{t.management.overview.chartTitle}</h2>
-              <p className="text-xs text-on-surface-muted">{t.management.overview.chartSub}</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <span className="inline-flex items-center gap-1.5 text-primary font-medium">
-                <span className="w-2.5 h-2.5 rounded-sm bg-accent shrink-0" />
-                {t.management.overview.chartIncome}
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-on-surface-muted font-medium">
-                <span className="w-2.5 h-2.5 rounded-sm bg-primary/40 shrink-0" />
-                {t.management.overview.chartExpense}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-6 gap-1 sm:gap-3 h-48 items-end pt-4 border-b border-outline pb-2 min-w-0">
-            {MONTHLY_CHART.map((bar) => (
-              <div key={bar.periodKey} className="flex flex-col items-center h-full justify-end gap-1.5 min-w-0">
-                <div className="w-full flex items-end justify-center gap-1 sm:gap-1.5 flex-1 min-w-0">
-                  <div
-                    className="w-2.5 sm:w-4 md:w-5 rounded-t-md bg-accent transition-all"
-                    style={{ height: `${Math.round((bar.income / maxChartVal) * 100)}%` }}
-                    title={format(t.management.overview.chartIncomeTooltip, {
-                      amount: formatMoney(bar.income),
-                    })}
-                  />
-                  <div
-                    className="w-2.5 sm:w-4 md:w-5 rounded-t-md bg-primary/35 transition-all"
-                    style={{ height: `${Math.round((bar.expense / maxChartVal) * 100)}%` }}
-                    title={format(t.management.overview.chartExpenseTooltip, {
-                      amount: formatMoney(bar.expense),
-                    })}
-                  />
-                </div>
-                <span className="text-[11px] sm:text-xs font-semibold text-on-surface-muted truncate max-w-full">
-                  {formatMonthShort(bar.periodKey)}
+      {/* Chart + Debt by Block (finance access only) */}
+      {!isAuthenticatedNonFinance && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
+          <section className="lg:col-span-7 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-primary">{t.management.overview.chartTitle}</h2>
+                <p className="text-xs text-on-surface-muted">{t.management.overview.chartSub}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-primary font-medium">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-accent shrink-0" />
+                  {t.management.overview.chartIncome}
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-on-surface-muted font-medium">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-primary/40 shrink-0" />
+                  {t.management.overview.chartExpense}
                 </span>
               </div>
-            ))}
-          </div>
-        </section>
+            </div>
 
-        <section className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-4">
-          <div>
-            <h2 className="text-base font-bold text-primary">{t.management.overview.debtsByBlockTitle}</h2>
-            <p className="text-xs text-on-surface-muted mt-0.5">
-              {format(t.management.overview.debtsByBlockSub, { date: formatDate(getTodayFormatted()) })}
-            </p>
-
-            <div className="mt-4 space-y-3">
-              <div>
-                <div className="flex justify-between text-xs font-semibold mb-1">
-                  <span className="text-primary">{t.common.blockA}</span>
-                  <span className="text-danger tabular-nums">
-                    <bdi dir="ltr">{formatMoney(blockADebt)}</bdi>
+            <div className="grid grid-cols-6 gap-1 sm:gap-3 h-48 items-end pt-4 border-b border-outline pb-2 min-w-0">
+              {chartBars.map((bar) => (
+                <div key={bar.periodKey} className="flex flex-col items-center h-full justify-end gap-1.5 min-w-0">
+                  <div className="w-full flex items-end justify-center gap-1 sm:gap-1.5 flex-1 min-w-0">
+                    <div
+                      className="w-2.5 sm:w-4 md:w-5 rounded-t-md bg-accent transition-all"
+                      style={{ height: `${Math.max(bar.income > 0 ? 4 : 0, Math.round((bar.income / maxChartVal) * 100))}%` }}
+                      title={format(t.management.overview.chartIncomeTooltip, {
+                        amount: formatMoney(bar.income),
+                      })}
+                    />
+                    <div
+                      className="w-2.5 sm:w-4 md:w-5 rounded-t-md bg-primary/35 transition-all"
+                      style={{ height: `${Math.max(bar.expense > 0 ? 4 : 0, Math.round((bar.expense / maxChartVal) * 100))}%` }}
+                      title={format(t.management.overview.chartExpenseTooltip, {
+                        amount: formatMoney(bar.expense),
+                      })}
+                    />
+                  </div>
+                  <span className="text-[11px] sm:text-xs font-semibold text-on-surface-muted truncate max-w-full">
+                    {formatMonthShort(bar.periodKey)}
                   </span>
                 </div>
-                <div className="h-2 rounded-full bg-surface overflow-hidden">
-                  <div
-                    className="h-full bg-danger rounded-full"
-                    style={{ width: `${totalDebt ? Math.round((blockADebt / totalDebt) * 100) : 0}%` }}
-                  />
-                </div>
-              </div>
+              ))}
+            </div>
+          </section>
 
-              <div>
-                <div className="flex justify-between text-xs font-semibold mb-1">
-                  <span className="text-primary">{t.common.blockB}</span>
-                  <span className="text-danger tabular-nums">
-                    <bdi dir="ltr">{formatMoney(blockBDebt)}</bdi>
-                  </span>
+          <section className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-4">
+            <div>
+              <h2 className="text-base font-bold text-primary">{t.management.overview.debtsByBlockTitle}</h2>
+              <p className="text-xs text-on-surface-muted mt-0.5">
+                {format(t.management.overview.debtsByBlockSub, { date: formatDate(getTodayFormatted()) })}
+              </p>
+
+              <div className="mt-4 space-y-3">
+                <div>
+                  <div className="flex justify-between text-xs font-semibold mb-1">
+                    <span className="text-primary">{t.common.blockA}</span>
+                    <span className="text-danger tabular-nums">
+                      <bdi dir="ltr">{formatMoney(blockADebtDisplay)}</bdi>
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-surface overflow-hidden">
+                    <div
+                      className="h-full bg-danger rounded-full"
+                      style={{
+                        width: `${totalDebtDisplay ? Math.round((blockADebtDisplay / totalDebtDisplay) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="h-2 rounded-full bg-surface overflow-hidden">
-                  <div
-                    className="h-full bg-warning rounded-full"
-                    style={{ width: `${totalDebt ? Math.round((blockBDebt / totalDebt) * 100) : 0}%` }}
-                  />
+
+                <div>
+                  <div className="flex justify-between text-xs font-semibold mb-1">
+                    <span className="text-primary">{t.common.blockB}</span>
+                    <span className="text-danger tabular-nums">
+                      <bdi dir="ltr">{formatMoney(blockBDebtDisplay)}</bdi>
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-surface overflow-hidden">
+                    <div
+                      className="h-full bg-warning rounded-full"
+                      style={{
+                        width: `${totalDebtDisplay ? Math.round((blockBDebtDisplay / totalDebtDisplay) * 100) : 0}%`,
+                      }}
+                    />
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
 
-          <div className="pt-3 border-t border-outline space-y-2 min-w-0">
-            <div className="text-xs font-bold text-primary">{t.management.overview.operationalSignals}</div>
-            {debtorApts.slice(0, 2).map((d) => (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => {
-                  setSelectedAdminApartmentId(d.id);
-                  setManagementRoute('apartment-details');
-                }}
-                className="w-full p-2.5 rounded-xl bg-danger-surface/60 hover:bg-danger-surface text-xs flex flex-wrap items-center justify-between gap-2 text-start cursor-pointer min-w-0"
-              >
-                <span className="font-semibold text-primary tabular-nums min-w-0 break-words">
-                  {t.common.aptShort} <bdi dir="ltr">{d.id}</bdi> · {d.ownerName}
-                </span>
-                <span className="font-bold text-danger tabular-nums shrink-0">
-                  <bdi dir="ltr">{formatMoney(d.balance)}</bdi>
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-      </div>
+            <div className="pt-3 border-t border-outline space-y-2 min-w-0">
+              <div className="text-xs font-bold text-primary">{t.management.overview.operationalSignals}</div>
+              {isFinanceStaff && summary ? (
+                summary.debtors.length === 0 ? (
+                  <p className="text-xs text-success font-medium">{t.management.overview.noDebtors}</p>
+                ) : (
+                  summary.debtors.slice(0, 2).map((d) => (
+                    <button
+                      key={d.apartmentId}
+                      type="button"
+                      onClick={() => {
+                        setSelectedAdminApartmentId(d.apartmentId);
+                        setManagementRoute('apartment-details');
+                      }}
+                      className="w-full p-2.5 rounded-xl bg-danger-surface/60 hover:bg-danger-surface text-xs flex flex-wrap items-center justify-between gap-2 text-start cursor-pointer min-w-0"
+                    >
+                      <span className="font-semibold text-primary tabular-nums min-w-0 break-words">
+                        {t.common.aptShort} <bdi dir="ltr">{d.apartmentId}</bdi> ·{' '}
+                        {d.ownerName || t.management.apartments.noLinkedOwner}
+                      </span>
+                      <span className="font-bold text-danger tabular-nums shrink-0">
+                        <bdi dir="ltr">{formatMinorMoney(d.balanceKurus, 'TRY')}</bdi>
+                      </span>
+                    </button>
+                  ))
+                )
+              ) : (
+                fallbackDebtors.slice(0, 2).map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedAdminApartmentId(d.id);
+                      setManagementRoute('apartment-details');
+                    }}
+                    className="w-full p-2.5 rounded-xl bg-danger-surface/60 hover:bg-danger-surface text-xs flex flex-wrap items-center justify-between gap-2 text-start cursor-pointer min-w-0"
+                  >
+                    <span className="font-semibold text-primary tabular-nums min-w-0 break-words">
+                      {t.common.aptShort} <bdi dir="ltr">{d.id}</bdi> · {d.ownerName}
+                    </span>
+                    <span className="font-bold text-danger tabular-nums shrink-0">
+                      <bdi dir="ltr">{formatMoney(d.balance)}</bdi>
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* Recent Payments & Active Requests */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 min-w-0">
-        <section className="lg:col-span-7 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <h2 className="text-base font-bold text-primary flex items-center gap-2 min-w-0">
-              <CreditCard className="w-4 h-4 text-accent shrink-0" />
-              <span>{t.management.overview.recentPaymentsTitle}</span>
-            </h2>
-            <button
-              type="button"
-              onClick={() => setManagementRoute('finances-payments')}
-              className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer shrink-0"
-            >
-              {t.management.overview.allPaymentsBtn}
-              <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
-            </button>
-          </div>
-          <div className="overflow-x-auto max-w-full">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-on-surface-muted border-b border-outline text-start">
-                  <th className="py-2 font-semibold text-start">{t.management.overview.colApt}</th>
-                  <th className="py-2 font-semibold text-start">{t.management.overview.colDate}</th>
-                  <th className="py-2 font-semibold text-start">{t.management.overview.colMethod}</th>
-                  <th className="py-2 font-semibold text-end">{t.management.overview.colAmount}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-outline">
-                {recentPayments.map((tx) => {
+        {!isAuthenticatedNonFinance && (
+          <section
+            className={`${hasServiceDeskAccess ? 'lg:col-span-7' : 'lg:col-span-12'} min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <h2 className="abr1-section-title font-bold text-primary flex items-center gap-2 min-w-0">
+                <CreditCard className="w-4 h-4 text-accent shrink-0" />
+                <span>{t.management.overview.recentPaymentsTitle}</span>
+              </h2>
+              <button
+                type="button"
+                onClick={() => setManagementRoute('finances-payments')}
+                className="text-xs font-semibold text-secondary hover:text-primary inline-flex items-center gap-1 cursor-pointer shrink-0 min-h-[44px]"
+              >
+                {t.management.overview.allPaymentsBtn}
+                <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
+              </button>
+            </div>
+
+            {isFinanceStaff ? (
+              <AdaptiveDataView
+                items={recentApiPayments}
+                getRowKey={(tx) => tx.id}
+                compactTableHeader
+                ariaLabel={t.management.overview.recentPaymentsTitle}
+                emptyState={
+                  <div className="p-6 text-center text-xs text-on-surface-muted">
+                    {t.management.overview.noRecentPayments}
+                  </div>
+                }
+                onRowClick={(tx) => {
+                  if (tx.apartmentId) {
+                    setSelectedAdminApartmentId(tx.apartmentId);
+                    setManagementRoute('apartment-details');
+                  }
+                }}
+                columns={[
+                  {
+                    key: 'apt',
+                    header: t.management.overview.colApt,
+                    cellClassName: 'font-bold text-primary tabular-nums',
+                    render: (tx) => <bdi dir="ltr">{tx.apartmentId ?? t.common.all}</bdi>,
+                  },
+                  {
+                    key: 'date',
+                    header: t.management.overview.colDate,
+                    cellClassName: 'text-on-surface-muted tabular-nums',
+                    render: (tx) => formatDate(tx.date),
+                  },
+                  {
+                    key: 'method',
+                    header: t.management.overview.colMethod,
+                    cellClassName: 'text-on-surface',
+                    render: (tx) =>
+                      t.management.finances.methods[tx.method as FinancePaymentMethod] ?? tx.method,
+                  },
+                  {
+                    key: 'amount',
+                    header: t.management.overview.colAmount,
+                    align: 'end',
+                    cellClassName: 'font-bold text-success tabular-nums',
+                    render: (tx) => (
+                      <div className="text-end">
+                        <div>
+                          <bdi dir="ltr">{formatMinorMoney(tx.amountTryKurus, 'TRY', { signed: true })}</bdi>
+                        </div>
+                        {tx.originalCurrency !== 'TRY' && (
+                          <div className="text-[10px] font-normal text-on-surface-muted">
+                            <bdi dir="ltr">
+                              {format(t.payments.originalAndTry, {
+                                original: formatMinorMoney(tx.originalAmountMinor, tx.originalCurrency),
+                                rate: formatRate(tx.exchangeRateMicros),
+                                tryAmount: formatMinorMoney(tx.amountTryKurus, 'TRY'),
+                              })}
+                            </bdi>
+                          </div>
+                        )}
+                      </div>
+                    ),
+                  },
+                ]}
+                renderMobileCard={(tx) => {
+                  const methodLabel =
+                    t.management.finances.methods[tx.method as FinancePaymentMethod] ?? tx.method;
+                  return (
+                    <div className="flex items-start justify-between gap-3 text-xs min-w-0">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="font-bold text-primary tabular-nums">
+                          {t.common.aptShort} <bdi dir="ltr">{tx.apartmentId ?? t.common.all}</bdi>
+                        </div>
+                        <div className="text-[11px] text-on-surface-muted tabular-nums">
+                          {formatDate(tx.date)} · {methodLabel}
+                        </div>
+                      </div>
+                      <div className="text-end shrink-0">
+                        <div className="text-sm font-bold text-success tabular-nums">
+                          <bdi dir="ltr">{formatMinorMoney(tx.amountTryKurus, 'TRY', { signed: true })}</bdi>
+                        </div>
+                        {tx.originalCurrency !== 'TRY' && (
+                          <div className="text-[10px] text-on-surface-muted tabular-nums">
+                            <bdi dir="ltr">
+                              {formatMinorMoney(tx.originalAmountMinor, tx.originalCurrency)}
+                            </bdi>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }}
+              />
+            ) : (
+              <AdaptiveDataView
+                items={fallbackRecentPayments}
+                getRowKey={(tx) => tx.id}
+                compactTableHeader
+                ariaLabel={t.management.overview.recentPaymentsTitle}
+                onRowClick={(tx) => {
+                  setSelectedAdminApartmentId(tx.apartmentId);
+                  setManagementRoute('apartment-details');
+                }}
+                columns={[
+                  {
+                    key: 'apt',
+                    header: t.management.overview.colApt,
+                    cellClassName: 'font-bold text-primary tabular-nums',
+                    render: (tx) => <bdi dir="ltr">{tx.apartmentId}</bdi>,
+                  },
+                  {
+                    key: 'date',
+                    header: t.management.overview.colDate,
+                    cellClassName: 'text-on-surface-muted tabular-nums',
+                    render: (tx) => formatDate(tx.date),
+                  },
+                  {
+                    key: 'method',
+                    header: t.management.overview.colMethod,
+                    cellClassName: 'text-on-surface',
+                    render: (tx) => localizeTx(tx).method,
+                  },
+                  {
+                    key: 'amount',
+                    header: t.management.overview.colAmount,
+                    align: 'end',
+                    cellClassName: 'font-bold text-success tabular-nums',
+                    render: (tx) => <bdi dir="ltr">{formatMoney(tx.amount, { signed: true })}</bdi>,
+                  },
+                ]}
+                renderMobileCard={(tx) => {
                   const txLoc = localizeTx(tx);
                   return (
-                    <tr
-                      key={tx.id}
-                      onClick={() => {
-                        setSelectedAdminApartmentId(tx.apartmentId);
-                        setManagementRoute('apartment-details');
-                      }}
-                      className="hover:bg-surface/60 cursor-pointer"
-                    >
-                      <td className="py-2.5 font-bold text-primary tabular-nums">
-                        <bdi dir="ltr">{tx.apartmentId}</bdi>
-                      </td>
-                      <td className="py-2.5 text-on-surface-muted tabular-nums">{formatDate(tx.date)}</td>
-                      <td className="py-2.5 text-on-surface">{txLoc.method}</td>
-                      <td className="py-2.5 text-end font-bold text-success tabular-nums">
+                    <div className="flex items-start justify-between gap-3 text-xs min-w-0">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="font-bold text-primary tabular-nums">
+                          {t.common.aptShort} <bdi dir="ltr">{tx.apartmentId}</bdi>
+                        </div>
+                        <div className="text-[11px] text-on-surface-muted tabular-nums">
+                          {formatDate(tx.date)} · {txLoc.method}
+                        </div>
+                      </div>
+                      <div className="text-sm font-bold text-success tabular-nums shrink-0">
                         <bdi dir="ltr">{formatMoney(tx.amount, { signed: true })}</bdi>
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                }}
+              />
+            )}
+          </section>
+        )}
 
         {hasServiceDeskAccess && (
-          <section className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5">
+          <section
+            className={`${isAuthenticatedNonFinance ? 'lg:col-span-12' : 'lg:col-span-5'} min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
               <h2 className="text-base font-bold text-primary">{t.management.overview.activeRequestsTitle}</h2>
               <button

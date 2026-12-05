@@ -236,6 +236,7 @@ interface ViewportCheckResult {
   scrollWidth: number;
   innerWidth: number;
   overflowingControls: Array<{ tag: string; text: string; left: number; right: number; width: number }>;
+  headerOverlaps: Array<{ a: string; b: string }>;
 }
 
 async function assertNoHorizontalOverflow(page: Page, screenLabel: string, viewportName: string): Promise<void> {
@@ -275,7 +276,39 @@ async function assertNoHorizontalOverflow(page: Page, screenLabel: string, viewp
       }
     }
 
-    return { scrollWidth, innerWidth, overflowingControls };
+    // Verify no visible sibling controls/titles overlap inside sticky header
+    const headerOverlaps: Array<{ a: string; b: string }> = [];
+    const header = document.querySelector('header');
+    if (header) {
+      const headerEls = Array.from(
+        header.querySelectorAll('button, select, input, a, .truncate')
+      ).filter((el): el is HTMLElement => {
+        if (!(el instanceof HTMLElement)) return false;
+        const st = window.getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden') return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+      for (let i = 0; i < headerEls.length; i += 1) {
+        for (let j = i + 1; j < headerEls.length; j += 1) {
+          const elA = headerEls[i];
+          const elB = headerEls[j];
+          if (elA.contains(elB) || elB.contains(elA)) continue;
+          const rA = elA.getBoundingClientRect();
+          const rB = elB.getBoundingClientRect();
+          const overlapX = Math.min(rA.right, rB.right) - Math.max(rA.left, rB.left);
+          const overlapY = Math.min(rA.bottom, rB.bottom) - Math.max(rA.top, rB.top);
+          if (overlapX > 2 && overlapY > 2) {
+            headerOverlaps.push({
+              a: (elA.innerText || elA.getAttribute('aria-label') || elA.tagName).trim().slice(0, 40),
+              b: (elB.innerText || elB.getAttribute('aria-label') || elB.tagName).trim().slice(0, 40),
+            });
+          }
+        }
+      }
+    }
+
+    return { scrollWidth, innerWidth, overflowingControls, headerOverlaps };
   });
 
   assert(
@@ -288,6 +321,40 @@ async function assertNoHorizontalOverflow(page: Page, screenLabel: string, viewp
       res.overflowingControls
     )}`
   );
+  assert(
+    res.headerOverlaps.length === 0,
+    `[${viewportName}] Overlapping header elements on ${screenLabel}: ${JSON.stringify(res.headerOverlaps)}`
+  );
+}
+
+async function assertAdaptiveDataViewMode(page: Page, screenLabel: string, viewportWidth: number): Promise<void> {
+  const counts = await page.evaluate(() => {
+    const cards = Array.from(document.querySelectorAll('[data-adaptive-view="cards"]'));
+    const tables = Array.from(document.querySelectorAll('[data-adaptive-view="table"]'));
+    const visibleCards = cards.filter((el) => window.getComputedStyle(el).display !== 'none').length;
+    const visibleTables = tables.filter((el) => window.getComputedStyle(el).display !== 'none').length;
+    return {
+      totalCards: cards.length,
+      totalTables: tables.length,
+      visibleCards,
+      visibleTables,
+    };
+  });
+  assert(
+    counts.totalCards > 0 && counts.totalTables > 0,
+    `[${viewportWidth}px] Expected AdaptiveDataView on ${screenLabel}, found cards=${counts.totalCards}, tables=${counts.totalTables}`
+  );
+  if (viewportWidth < 768) {
+    assert(
+      counts.visibleCards === counts.totalCards && counts.visibleTables === 0,
+      `[${viewportWidth}px] Expected mobile cards visible & desktop tables hidden on ${screenLabel}, got ${JSON.stringify(counts)}`
+    );
+  } else {
+    assert(
+      counts.visibleTables === counts.totalTables && counts.visibleCards === 0,
+      `[${viewportWidth}px] Expected desktop tables visible & mobile cards hidden on ${screenLabel}, got ${JSON.stringify(counts)}`
+    );
+  }
 }
 
 async function loginInBrowser(page: Page, email: string, password: string): Promise<void> {
@@ -311,8 +378,8 @@ async function main(): Promise<void> {
   resetCleanMigrations();
 
   const users = {
-    mgr: { id: `per_${randomUUID().replace(/-/g, '')}`, email: 'bobgameak@gmail.com', pass: randomSecret('MgrPass12') },
-    tenantA20: { id: `per_${randomUUID().replace(/-/g, '')}`, email: 'volodya.litvinov.89@bk.ru', pass: randomSecret('ResPass12') },
+    mgr: { id: `per_${randomUUID().replace(/-/g, '')}`, email: `mgr.${randomBytes(3).toString('hex')}@abr1.test`, pass: randomSecret('MgrPass12') },
+    tenantA20: { id: `per_${randomUUID().replace(/-/g, '')}`, email: `resident.a20.${randomBytes(3).toString('hex')}@abr1.test`, pass: randomSecret('ResPass12') },
     ownerB1: { id: `per_${randomUUID().replace(/-/g, '')}`, email: `owner.b1.${randomBytes(3).toString('hex')}@abr1.test`, pass: randomSecret('OwnB1Pass') },
   };
 
@@ -592,17 +659,21 @@ async function main(): Promise<void> {
     });
 
     const viewports = [
+      { name: 'Narrow-320', width: 320, height: 640 },
       { name: 'Fold4-Cover', width: 344, height: 882 },
       { name: 'Android-360', width: 360, height: 800 },
       { name: 'Mobile-390', width: 390, height: 844 },
       { name: 'Mobile-430', width: 430, height: 932 },
+      { name: 'LargePhone-520', width: 520, height: 896 },
+      { name: 'Foldable-674', width: 674, height: 840 },
       { name: 'Fold4-Unfolded', width: 717, height: 840 },
       { name: 'Tablet-768', width: 768, height: 1024 },
+      { name: 'Foldable-840', width: 840, height: 900 },
       { name: 'Laptop-1024', width: 1024, height: 768 },
       { name: 'Desktop-1440', width: 1440, height: 900 },
     ];
 
-    await check('Bug 1 Responsive Matrix: zero horizontal overflow & zero clipped controls across 8 viewports', async () => {
+    await check('Bug 1 Responsive Matrix & AdaptiveDataView: zero overflow across 12 viewports', async () => {
       for (const vp of viewports) {
         const context = await browser!.newContext({ viewport: { width: vp.width, height: vp.height } });
         const page = await context.newPage();
@@ -645,8 +716,9 @@ async function main(): Promise<void> {
         // 3. Manager Portal across main routes + Service Request Management
         await loginInBrowser(page, users.mgr.email, users.mgr.pass);
         await assertNoHorizontalOverflow(page, 'Management Overview', vp.name);
+        await assertAdaptiveDataViewMode(page, 'Management Overview', vp.width);
 
-        const navViaSidebar = async (label: string, screenTitle: string) => {
+        const navViaSidebar = async (label: string, screenTitle: string, checkAdaptive = false) => {
           if (vp.width < 1024) {
             await page.click('button[aria-label="Open menu"]');
             await page.click(`div.fixed aside button:has-text("${label}")`);
@@ -654,15 +726,18 @@ async function main(): Promise<void> {
             await page.click(`aside button:has-text("${label}")`);
           }
           await assertNoHorizontalOverflow(page, screenTitle, vp.name);
+          if (checkAdaptive) {
+            await assertAdaptiveDataViewMode(page, screenTitle, vp.width);
+          }
         };
 
-        await navViaSidebar('Apartments', 'Apartments Directory');
+        await navViaSidebar('Apartments', 'Apartments Directory', true);
         await navViaSidebar('Residents', 'Residents Management');
-        await navViaSidebar('Finances', 'Financial Management');
+        await navViaSidebar('Finances', 'Financial Management', true);
         await navViaSidebar('Announcements', 'Announcements Center');
-        await navViaSidebar('Documents', 'Document Center');
-        await navViaSidebar('Reports', 'Management Reports');
-        await navViaSidebar('Settings', 'Management Settings');
+        await navViaSidebar('Documents', 'Document Center', true);
+        await navViaSidebar('Reports', 'Management Reports', true);
+        await navViaSidebar('Settings', 'Management Settings', true);
         await navViaSidebar('Requests', 'Management Service Desk');
 
         // Open A-20 Service Request Details in Management
@@ -691,6 +766,323 @@ async function main(): Promise<void> {
         }
 
         await context.close();
+      }
+    });
+
+    await check('Adaptive UI Foundation: Safe Area insets (header, bottom nav, drawer, modal, toast) & touch ergonomics', async () => {
+      for (const vp of [
+        { name: 'Fold4-Cover-SafeArea', width: 344, height: 882 },
+        { name: 'Fold4-Unfolded-SafeArea', width: 717, height: 840 },
+      ]) {
+        const applySimulatedSafeArea = async (targetPage: Page) => {
+          await targetPage.evaluate(() => {
+            const rootStyle = document.documentElement.style;
+            rootStyle.setProperty('--abr1-preview-safe-top', '36px');
+            rootStyle.setProperty('--abr1-preview-safe-bottom', '24px');
+            rootStyle.setProperty('--abr1-preview-safe-left', '12px');
+            rootStyle.setProperty('--abr1-preview-safe-right', '12px');
+          });
+        };
+        const context = await browser!.newContext({ viewport: { width: vp.width, height: vp.height } });
+        await context.addInitScript(() => {
+          window.addEventListener('DOMContentLoaded', () => {
+            const rootStyle = document.documentElement.style;
+            rootStyle.setProperty('--abr1-preview-safe-top', '36px');
+            rootStyle.setProperty('--abr1-preview-safe-bottom', '24px');
+            rootStyle.setProperty('--abr1-preview-safe-left', '12px');
+            rootStyle.setProperty('--abr1-preview-safe-right', '12px');
+          });
+        });
+        const page = await context.newPage();
+
+        // 1. Login screen Safe Area padding
+        await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+        await applySimulatedSafeArea(page);
+        await assertNoHorizontalOverflow(page, 'Login Screen (SafeArea)', vp.name);
+
+        // 2. Resident portal Safe Area + touch targets + toast + modal
+        await loginInBrowser(page, users.ownerB1.email, users.ownerB1.pass);
+        await applySimulatedSafeArea(page);
+
+        const residentShellMetrics = await page.evaluate(() => {
+          const header = document.querySelector('header.abr1-header-bar');
+          const main = document.querySelector('main.abr1-resident-main');
+          const bottomBar = document.querySelector('nav.abr1-bottom-bar');
+          if (!header || !main || !bottomBar) return null;
+
+          const rootCs = window.getComputedStyle(document.documentElement);
+          const headerStyle = window.getComputedStyle(header);
+          const mainStyle = window.getComputedStyle(main);
+          const bottomStyle = window.getComputedStyle(bottomBar);
+          const headerRect = header.getBoundingClientRect();
+
+          const searchBtn = header.querySelector('button[aria-label="Search"]')?.getBoundingClientRect();
+          const bellBtn = header.querySelector('button[aria-label="Notifications and announcements"]')?.getBoundingClientRect();
+          const profileBtn = header.querySelector('button[aria-label="Profile"]')?.getBoundingClientRect();
+          const bottomBtns = Array.from(bottomBar.querySelectorAll('button')).map((b) => {
+            const r = b.getBoundingClientRect();
+            return { height: r.height, bottom: r.bottom };
+          });
+
+          return {
+            previewSafeTopVar: rootCs.getPropertyValue('--abr1-preview-safe-top').trim(),
+            safeTopVar: rootCs.getPropertyValue('--safe-top').trim(),
+            headerPaddingTop: parseFloat(headerStyle.paddingTop),
+            headerHeight: headerRect.height,
+            mainPaddingBottom: parseFloat(mainStyle.paddingBottom),
+            mainPaddingLeft: parseFloat(mainStyle.paddingLeft),
+            mainPaddingRight: parseFloat(mainStyle.paddingRight),
+            bottomPaddingBottom: parseFloat(bottomStyle.paddingBottom),
+            searchBtn: searchBtn ? { top: searchBtn.top, width: searchBtn.width, height: searchBtn.height } : null,
+            bellBtn: bellBtn ? { top: bellBtn.top, width: bellBtn.width, height: bellBtn.height } : null,
+            profileBtn: profileBtn ? { top: profileBtn.top, width: profileBtn.width, height: profileBtn.height } : null,
+            bottomBtns,
+          };
+        });
+
+        assert(residentShellMetrics, `[${vp.name}] Missing Resident shell elements`);
+        assert(
+          Math.round(residentShellMetrics.headerPaddingTop) === 36,
+          `[${vp.name}] Expected single-source header paddingTop=36, got ${residentShellMetrics.headerPaddingTop} (vars: ${residentShellMetrics.previewSafeTopVar} / ${residentShellMetrics.safeTopVar})`
+        );
+        assert(
+          residentShellMetrics.headerHeight >= 90,
+          `[${vp.name}] Header height too small under 36px inset: ${residentShellMetrics.headerHeight}`
+        );
+        assert(
+          residentShellMetrics.mainPaddingBottom >= 84 &&
+            residentShellMetrics.mainPaddingLeft >= 12 &&
+            residentShellMetrics.mainPaddingRight >= 12,
+          `[${vp.name}] Insufficient Resident main safe padding: ${JSON.stringify(residentShellMetrics)}`
+        );
+        assert(
+          Math.round(residentShellMetrics.bottomPaddingBottom) === 24,
+          `[${vp.name}] Expected bottom bar paddingBottom=24, got ${residentShellMetrics.bottomPaddingBottom}`
+        );
+        for (const [label, rect] of [
+          ['Search', residentShellMetrics.searchBtn],
+          ['Bell', residentShellMetrics.bellBtn],
+          ['Profile', residentShellMetrics.profileBtn],
+        ] as const) {
+          assert(rect, `[${vp.name}] Missing ${label} button`);
+          assert(rect.top >= 35.5, `[${vp.name}] ${label} button intruded into top safe area: top=${rect.top}`);
+          assert(
+            rect.width >= 44 && rect.height >= 44,
+            `[${vp.name}] ${label} touch target < 44x44: ${rect.width}x${rect.height}`
+          );
+        }
+        for (const b of residentShellMetrics.bottomBtns) {
+          assert(b.height >= 44, `[${vp.name}] Bottom nav button height < 44: ${b.height}`);
+          assert(
+            b.bottom <= vp.height - 23.5,
+            `[${vp.name}] Bottom nav button overlapped bottom safe inset: bottom=${b.bottom}, max=${vp.height - 24}`
+          );
+        }
+
+        // Trigger toast via Payment Instructions Copy button and assert safe bottom clearance
+        await page.click('nav[aria-label="Mobile menu"] button:has-text("Payments")');
+        await page.click('button:has-text("Payment Details")');
+        await page.locator('button:has-text("Copy")').first().click();
+        const toastEl = page.locator('.abr1-toast');
+        await toastEl.waitFor({ state: 'visible', timeout: 5000 });
+        const toastBox = await toastEl.boundingBox();
+        assert(
+          toastBox && toastBox.y + toastBox.height <= vp.height - 80,
+          `[${vp.name}] Toast overlapped bottom bar/safe area: toast=${JSON.stringify(toastBox)}`
+        );
+
+        // Open Profile -> Sign out Modal and verify Safe Area modal bounds + close button >= 44x44
+        await page.click('nav[aria-label="Mobile menu"] button:has-text("Profile")');
+        await page.click('button:has-text("Sign out")');
+        const modalMetrics = await page.evaluate(() => {
+          const backdrop = document.querySelector('.abr1-modal-backdrop');
+          const panel = document.querySelector('.abr1-modal-panel');
+          const closeBtn = panel?.querySelector('button[aria-label="Close"]');
+          if (!backdrop || !panel || !closeBtn) return null;
+          const bStyle = window.getComputedStyle(backdrop);
+          const pRect = panel.getBoundingClientRect();
+          const cRect = closeBtn.getBoundingClientRect();
+          return {
+            padTop: parseFloat(bStyle.paddingTop),
+            padBottom: parseFloat(bStyle.paddingBottom),
+            padLeft: parseFloat(bStyle.paddingLeft),
+            padRight: parseFloat(bStyle.paddingRight),
+            panelTop: pRect.top,
+            panelBottom: pRect.bottom,
+            closeWidth: cRect.width,
+            closeHeight: cRect.height,
+          };
+        });
+        assert(modalMetrics, `[${vp.name}] Missing Modal metrics`);
+        assert(
+          modalMetrics.padTop >= 36 &&
+            modalMetrics.padBottom >= 24 &&
+            modalMetrics.padLeft >= 12 &&
+            modalMetrics.padRight >= 12,
+          `[${vp.name}] Modal backdrop missing Safe Area padding: ${JSON.stringify(modalMetrics)}`
+        );
+        assert(
+          modalMetrics.panelTop >= 35.5 && modalMetrics.panelBottom <= vp.height - 23.5,
+          `[${vp.name}] Modal panel outside safe viewport bounds: ${JSON.stringify(modalMetrics)}`
+        );
+        assert(
+          modalMetrics.closeWidth >= 44 && modalMetrics.closeHeight >= 44,
+          `[${vp.name}] Modal close button < 44x44: ${modalMetrics.closeWidth}x${modalMetrics.closeHeight}`
+        );
+
+        // Confirm Sign Out cleanly
+        await page.locator('[role="dialog"] button:has-text("Sign out")').click();
+        await page.waitForSelector('#login-identifier', { timeout: 10000 });
+
+        // 3. Management portal Safe Area + hamburger >= 48x48 + drawer Safe Area + mobile chip targets
+        await loginInBrowser(page, users.mgr.email, users.mgr.pass);
+        await applySimulatedSafeArea(page);
+        const mgrHeaderMetrics = await page.evaluate(() => {
+          const header = document.querySelector('header.abr1-header-bar');
+          const menuBtn = header?.querySelector('button[aria-label="Open menu"]');
+          const langSel = header?.querySelector('select[aria-label="Select language"]');
+          if (!header || !menuBtn || !langSel) return null;
+          const hStyle = window.getComputedStyle(header);
+          const mRect = menuBtn.getBoundingClientRect();
+          const lRect = langSel.getBoundingClientRect();
+          return {
+            headerPaddingTop: parseFloat(hStyle.paddingTop),
+            menuTop: mRect.top,
+            menuLeft: mRect.left,
+            menuWidth: mRect.width,
+            menuHeight: mRect.height,
+            langHeight: lRect.height,
+            langTop: lRect.top,
+          };
+        });
+        assert(mgrHeaderMetrics, `[${vp.name}] Missing Management header metrics`);
+        assert(
+          Math.round(mgrHeaderMetrics.headerPaddingTop) === 36,
+          `[${vp.name}] Expected Management header paddingTop=36, got ${mgrHeaderMetrics.headerPaddingTop}`
+        );
+        assert(
+          mgrHeaderMetrics.menuWidth >= 48 && mgrHeaderMetrics.menuHeight >= 48,
+          `[${vp.name}] Management hamburger < 48x48: ${mgrHeaderMetrics.menuWidth}x${mgrHeaderMetrics.menuHeight}`
+        );
+        assert(
+          mgrHeaderMetrics.menuTop >= 35.5 && mgrHeaderMetrics.menuLeft >= 11.5,
+          `[${vp.name}] Management hamburger intruded into Safe Area: ${JSON.stringify(mgrHeaderMetrics)}`
+        );
+        assert(
+          mgrHeaderMetrics.langHeight >= 44 && mgrHeaderMetrics.langTop >= 35.5,
+          `[${vp.name}] Management mobile language selector height/top violation: ${JSON.stringify(mgrHeaderMetrics)}`
+        );
+
+        // Open drawer & check Safe Area + close button >= 44x44
+        await page.click('button[aria-label="Open menu"]');
+        const drawerMetrics = await page.evaluate(() => {
+          const drawerHeader = document.querySelector('div.fixed aside .abr1-drawer-header');
+          const drawerFooter = document.querySelector('div.fixed aside .abr1-drawer-footer');
+          const closeBtn = drawerHeader?.querySelector('button[aria-label="Close menu"]');
+          if (!drawerHeader || !drawerFooter || !closeBtn) return null;
+          return {
+            headerPadTop: parseFloat(window.getComputedStyle(drawerHeader).paddingTop),
+            footerPadBottom: parseFloat(window.getComputedStyle(drawerFooter).paddingBottom),
+            closeTop: closeBtn.getBoundingClientRect().top,
+            closeWidth: closeBtn.getBoundingClientRect().width,
+            closeHeight: closeBtn.getBoundingClientRect().height,
+          };
+        });
+        assert(drawerMetrics, `[${vp.name}] Missing Drawer Safe Area metrics`);
+        assert(
+          Math.round(drawerMetrics.headerPadTop) === 36 && drawerMetrics.footerPadBottom >= 24,
+          `[${vp.name}] Drawer Safe Area padding mismatch: ${JSON.stringify(drawerMetrics)}`
+        );
+        assert(
+          drawerMetrics.closeTop >= 35.5 && drawerMetrics.closeWidth >= 44 && drawerMetrics.closeHeight >= 44,
+          `[${vp.name}] Drawer close button ergonomics mismatch: ${JSON.stringify(drawerMetrics)}`
+        );
+
+        // Navigate to Finances and verify mobile chip touch height >= 44px on <768px
+        await page.click('div.fixed aside button:has-text("Finances")');
+        const chipHeight = await page.evaluate(() => {
+          const chip = document.querySelector('main .abr1-touch-chip');
+          return chip ? chip.getBoundingClientRect().height : 0;
+        });
+        assert(chipHeight >= 44, `[${vp.name}] Mobile .abr1-touch-chip height < 44: ${chipHeight}`);
+
+        // Open Service Desk attachment preview modal under Safe Area insets
+        await page.click('button[aria-label="Open menu"]');
+        await page.click('div.fixed aside button:has-text("Requests")');
+        await page.waitForSelector('button:has-text("balcony connection")');
+        await page.click('button:has-text("balcony connection")');
+        await page.waitForSelector('text=balcony-valve-photo-with-long-filename-check.png', { timeout: 10000 });
+        await page.locator('section button:has-text("Preview")').first().click();
+        await page.waitForSelector('button:has-text("Close")', { timeout: 10000 });
+        const previewPanelBox = await page.locator('.abr1-modal-panel').boundingBox();
+        assert(
+          previewPanelBox && previewPanelBox.y >= 35.5 && previewPanelBox.y + previewPanelBox.height <= vp.height - 23.5,
+          `[${vp.name}] Attachment preview modal outside Safe Area: ${JSON.stringify(previewPanelBox)}`
+        );
+        await assertNoHorizontalOverflow(page, 'Attachment Preview Modal (SafeArea)', vp.name);
+        await context.close();
+      }
+    });
+
+    await check('Adaptive UI Foundation: RTL (fa) & long-label (ru) across Narrow, Fold & Desktop tiers', async () => {
+      const i18nViewports = [
+        { name: 'Narrow-320', width: 320, height: 640 },
+        { name: 'Fold4-Cover', width: 344, height: 882 },
+        { name: 'Fold4-Unfolded', width: 717, height: 840 },
+        { name: 'Laptop-1024', width: 1024, height: 768 },
+      ];
+
+      for (const vp of i18nViewports) {
+        for (const lang of ['fa', 'ru'] as const) {
+          const context = await browser!.newContext({ viewport: { width: vp.width, height: vp.height } });
+          const page = await context.newPage();
+
+          await loginInBrowser(page, users.ownerB1.email, users.ownerB1.pass);
+          const navSel = vp.width >= 1024 ? 'header nav' : 'nav.abr1-bottom-bar';
+          // Switch language from Profile (available across all viewport widths)
+          await page.click(`${navSel} button:has-text("Profile")`);
+          await page.selectOption('main select', lang);
+          await page.waitForTimeout(80);
+
+          const dir = await page.evaluate(() => document.documentElement.dir);
+          assert(
+            dir === (lang === 'fa' ? 'rtl' : 'ltr'),
+            `[${vp.name}][${lang}] Expected dir=${lang === 'fa' ? 'rtl' : 'ltr'}, got ${dir}`
+          );
+
+          const homeLabel = lang === 'fa' ? 'خانه' : 'Главная';
+          await page.click(`${navSel} button:has-text("${homeLabel}")`);
+          await assertNoHorizontalOverflow(page, `Resident Home (${lang})`, vp.name);
+
+          const reqLabel = lang === 'fa' ? 'درخواست‌ها' : 'Заявки';
+          await page.click(`${navSel} button:has-text("${reqLabel}")`);
+          await assertNoHorizontalOverflow(page, `Resident Requests (${lang})`, vp.name);
+
+          await page.click('header button[title]');
+          await assertNoHorizontalOverflow(page, `Resident Search (${lang})`, vp.name);
+
+          // Sign out cleanly via Profile so we can also inspect Management in same lang
+          const profLabel = lang === 'fa' ? 'پروفایل' : 'Профиль';
+          await page.click(`${navSel} button:has-text("${profLabel}")`);
+          const signOutBtnLabel = lang === 'fa' ? 'خروج از حساب' : 'Выйти из аккаунта';
+          const signOutConfirmLabel = lang === 'fa' ? 'خروج' : 'Выйти';
+          await page.click(`main button:has-text("${signOutBtnLabel}")`);
+          await page.locator(`[role="dialog"] button:has-text("${signOutConfirmLabel}")`).click();
+          await page.waitForSelector('#login-identifier', { timeout: 10000 });
+
+          await loginInBrowser(page, users.mgr.email, users.mgr.pass);
+          await page.selectOption('header select', lang);
+          await page.waitForTimeout(80);
+          const mgrDir = await page.evaluate(() => document.documentElement.dir);
+          assert(
+            mgrDir === (lang === 'fa' ? 'rtl' : 'ltr'),
+            `[${vp.name}][${lang}] Expected Manager dir=${lang === 'fa' ? 'rtl' : 'ltr'}, got ${mgrDir}`
+          );
+          await assertNoHorizontalOverflow(page, `Management Overview (${lang})`, vp.name);
+          await assertAdaptiveDataViewMode(page, `Management Overview (${lang})`, vp.width);
+
+          await context.close();
+        }
       }
     });
 

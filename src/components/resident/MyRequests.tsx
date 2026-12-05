@@ -135,14 +135,14 @@ export function MyRequests() {
     <div className="space-y-5 min-w-0">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 min-w-0">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold text-primary">{t.serviceDesk.resident.title}</h1>
+          <h1 className="abr1-page-title font-bold text-primary">{t.serviceDesk.resident.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">{t.serviceDesk.resident.subtitle}</p>
         </div>
 
         <button
           type="button"
           onClick={() => setResidentRoute('create-request')}
-          className="self-start px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0"
+          className="self-start px-4 py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer shrink-0 abr1-touch-chip"
         >
           <Plus className="w-4 h-4" />
           {t.serviceDesk.resident.createBtn}
@@ -156,7 +156,7 @@ export function MyRequests() {
             <button
               type="button"
               onClick={() => setTab('my')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer abr1-touch-chip ${
                 tab === 'my'
                   ? 'bg-primary text-on-primary'
                   : 'bg-surface border border-outline text-on-surface-muted hover:text-primary'
@@ -168,7 +168,7 @@ export function MyRequests() {
             <button
               type="button"
               onClick={() => setTab('feed')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer abr1-touch-chip ${
                 tab === 'feed'
                   ? 'bg-primary text-on-primary'
                   : 'bg-surface border border-outline text-on-surface-muted hover:text-primary'
@@ -188,7 +188,7 @@ export function MyRequests() {
                 void loadFeed(categoryFilter, blockFilter);
               }
             }}
-            className="px-3 py-1.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="px-3 py-1.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0 abr1-touch-chip"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${(serviceDeskLoading || feedLoading) ? 'animate-spin' : ''}`} />
             {t.serviceDesk.resident.retryBtn}
@@ -198,13 +198,13 @@ export function MyRequests() {
         <div className="flex flex-col sm:flex-row gap-2.5 flex-wrap min-w-0">
           {tab === 'my' && (
             <div className="relative w-full sm:flex-1 min-w-0 sm:min-w-[200px]">
-              <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-2.5" />
+              <Search className="w-4 h-4 text-on-surface-muted absolute start-3 top-3 md:top-2.5" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.serviceDesk.resident.searchPlaceholder}
-                className="w-full min-w-0 ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs sm:text-sm text-primary focus:outline-none focus:border-accent"
+                className="w-full min-w-0 ps-9 pe-3 py-2 rounded-xl border border-outline bg-surface text-xs sm:text-sm text-primary focus:outline-none focus:border-accent abr1-touch-chip"
               />
             </div>
           )}
@@ -213,7 +213,7 @@ export function MyRequests() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as ServiceDeskStatus | '')}
-              className="w-full sm:w-auto min-w-0 max-w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+              className="w-full sm:w-auto min-w-0 max-w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary abr1-touch-chip"
             >
               <option value="">{t.serviceDesk.resident.filterAllStatuses}</option>
               {STATUSES.map((st) => (
@@ -227,7 +227,7 @@ export function MyRequests() {
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value as ServiceDeskCategory | '')}
-            className="w-full sm:w-auto min-w-0 max-w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+            className="w-full sm:w-auto min-w-0 max-w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary abr1-touch-chip"
           >
             <option value="">{t.serviceDesk.resident.filterAllCategories}</option>
             {CATEGORIES.map((cat) => (
@@ -240,7 +240,7 @@ export function MyRequests() {
           <select
             value={blockFilter}
             onChange={(e) => setBlockFilter(e.target.value as 'A' | 'B' | 'COMMON' | '')}
-            className="w-full sm:w-auto min-w-0 max-w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary"
+            className="w-full sm:w-auto min-w-0 max-w-full px-3 py-2 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary abr1-touch-chip"
           >
             <option value="">{t.serviceDesk.resident.filterAllBlocks}</option>
             <option value="A">{t.serviceDesk.locations.blockA}</option>

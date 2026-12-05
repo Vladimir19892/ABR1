@@ -6,7 +6,7 @@ import {
   sha256Hex,
 } from '../security/crypto';
 import { requireAnyRole, requireAuth } from '../security/rbac';
-import { revokeAllPersonSessions } from '../security/session';
+import { isSameOriginAllowed, revokeAllPersonSessions } from '../security/session';
 import { writeAuditLog } from '../services/audit';
 import {
   SYSTEM_ROLES,
@@ -337,20 +337,35 @@ export async function handleAdminSetRoles(
     throw new ApiHttpError(404, 'PERSON_NOT_FOUND', 'Person not found.');
   }
 
-  if (targetPerson.email_normalized === 'bobgameak@gmail.com' && !nextRoles.includes('MANAGER')) {
-    throw new ApiHttpError(
-      409,
-      'CANNOT_DEMOTE_PROTECTED_MASTER',
-      'The primary ABR1 Master Account cannot be demoted from MANAGER.'
-    );
-  }
-
   if (targetPersonId === manager.personId && !nextRoles.includes('MANAGER')) {
     throw new ApiHttpError(
       409,
       'CANNOT_SELF_DEMOTE_MANAGER',
       'A manager cannot revoke their own MANAGER role.'
     );
+  }
+
+  if (!nextRoles.includes('MANAGER')) {
+    const primaryManager = await env.DB.prepare(
+      `SELECT pr.person_id
+       FROM person_roles pr
+       INNER JOIN people p ON p.id = pr.person_id
+       WHERE pr.role = 'MANAGER' AND pr.is_active = 1 AND pr.revoked_at IS NULL
+         AND p.status = 'active'
+       ORDER BY CASE WHEN pr.granted_by_person_id IS NULL THEN 0 ELSE 1 END ASC,
+                pr.granted_at ASC,
+                p.created_at ASC,
+                pr.person_id ASC
+       LIMIT 1`
+    ).first<{ person_id: string }>();
+
+    if (primaryManager?.person_id === targetPerson.id) {
+      throw new ApiHttpError(
+        409,
+        'CANNOT_DEMOTE_PROTECTED_MASTER',
+        'The primary ABR1 Master Account cannot be demoted from MANAGER.'
+      );
+    }
   }
 
   if (!nextRoles.includes('MANAGER')) {
@@ -785,3 +800,671 @@ export async function handleAdminAuditLog(
 
   return jsonSuccess({ entries }, env, ctx, 200);
 }
+
+interface ComplexSettingsDto {
+  complexName: string;
+  defaultAidat: number;
+  bankRecipient: string;
+  bankName: string;
+  bankIban: string;
+}
+
+const DEFAULT_COMPLEX_SETTINGS: ComplexSettingsDto = {
+  complexName: 'Alanya Beach Resort 1 (ABR1)',
+  defaultAidat: 2400,
+  bankRecipient: 'ABR1 Site Yönetimi',
+  bankName: 'Ziraat Bankası · Alanya Mahmutlar Şubesi',
+  bankIban: 'TR42 0001 0021 4800 0084 1250 01',
+};
+
+const SETTINGS_METADATA_KEYS = [
+  'complex_name',
+  'default_aidat',
+  'bank_recipient',
+  'bank_name',
+  'bank_iban',
+] as const;
+
+function formatIbanGroups(compactIban: string): string {
+  return compactIban.replace(/(.{4})(?=.)/g, '$1 ').trim();
+}
+
+async function readComplexSettingsFromD1(
+  env: Env
+): Promise<{ settings: ComplexSettingsDto; updatedAt: string | null }> {
+  const res = await env.DB.prepare(
+    `SELECT key, value, updated_at
+     FROM system_metadata
+     WHERE key IN ('complex_name', 'default_aidat', 'bank_recipient', 'bank_name', 'bank_iban')`
+  ).all<{ key: string; value: string; updated_at: string }>();
+
+  const map = new Map<string, string>();
+  let latestUpdatedAt: string | null = null;
+  for (const row of res.results ?? []) {
+    map.set(row.key, row.value);
+    if (row.updated_at && (!latestUpdatedAt || row.updated_at > latestUpdatedAt)) {
+      latestUpdatedAt = row.updated_at;
+    }
+  }
+
+  const rawAidat = Number(map.get('default_aidat'));
+  const defaultAidat =
+    Number.isFinite(rawAidat) && rawAidat > 0
+      ? Math.round(rawAidat * 100) / 100
+      : DEFAULT_COMPLEX_SETTINGS.defaultAidat;
+
+  return {
+    settings: {
+      complexName: map.get('complex_name')?.trim() || DEFAULT_COMPLEX_SETTINGS.complexName,
+      defaultAidat,
+      bankRecipient: map.get('bank_recipient')?.trim() || DEFAULT_COMPLEX_SETTINGS.bankRecipient,
+      bankName: map.get('bank_name')?.trim() || DEFAULT_COMPLEX_SETTINGS.bankName,
+      bankIban: map.get('bank_iban')?.trim() || DEFAULT_COMPLEX_SETTINGS.bankIban,
+    },
+    updatedAt: latestUpdatedAt,
+  };
+}
+
+export async function handleAdminGetSettings(
+  request: Request,
+  env: Env,
+  ctx: RequestContext
+): Promise<Response> {
+  assertMethod(request, ['GET']);
+  await requireManager(request, env, ctx);
+
+  const { settings, updatedAt } = await readComplexSettingsFromD1(env);
+  return jsonSuccess({ settings, updatedAt }, env, ctx, 200);
+}
+
+export async function handleAdminUpdateSettings(
+  request: Request,
+  env: Env,
+  ctx: RequestContext
+): Promise<Response> {
+  assertMethod(request, ['PATCH']);
+
+  if (!isSameOriginAllowed(request, env)) {
+    throw new ApiHttpError(
+      403,
+      'ORIGIN_NOT_ALLOWED',
+      'Cross-origin request denied for settings update.'
+    );
+  }
+
+  const manager = await requireManager(request, env, ctx);
+
+  const body = await parseJsonBody<{
+    complexName?: unknown;
+    defaultAidat?: unknown;
+    bankRecipient?: unknown;
+    bankName?: unknown;
+    bankIban?: unknown;
+  }>(request);
+
+  const hasAnyField =
+    body.complexName !== undefined ||
+    body.defaultAidat !== undefined ||
+    body.bankRecipient !== undefined ||
+    body.bankName !== undefined ||
+    body.bankIban !== undefined;
+
+  if (!hasAnyField) {
+    throw new ApiHttpError(
+      400,
+      'VALIDATION_ERROR',
+      'Provide at least one settings field to update.'
+    );
+  }
+
+  const errors: Record<string, string> = {};
+  const updates: Partial<ComplexSettingsDto> = {};
+
+  if (body.complexName !== undefined) {
+    const val = typeof body.complexName === 'string' ? body.complexName.trim() : '';
+    if (val.length < 2 || val.length > 120) {
+      errors.complexName = 'complexName must be between 2 and 120 characters.';
+    } else {
+      updates.complexName = val;
+    }
+  }
+
+  if (body.defaultAidat !== undefined) {
+    const num = typeof body.defaultAidat === 'number' ? body.defaultAidat : Number.NaN;
+    if (!Number.isFinite(num) || num <= 0 || num > 1_000_000) {
+      errors.defaultAidat = 'defaultAidat must be a finite number greater than 0 and at most 1000000.';
+    } else {
+      updates.defaultAidat = Math.round(num * 100) / 100;
+    }
+  }
+
+  if (body.bankRecipient !== undefined) {
+    const val = typeof body.bankRecipient === 'string' ? body.bankRecipient.trim() : '';
+    if (val.length < 2 || val.length > 160) {
+      errors.bankRecipient = 'bankRecipient must be between 2 and 160 characters.';
+    } else {
+      updates.bankRecipient = val;
+    }
+  }
+
+  if (body.bankName !== undefined) {
+    const val = typeof body.bankName === 'string' ? body.bankName.trim() : '';
+    if (val.length < 2 || val.length > 160) {
+      errors.bankName = 'bankName must be between 2 and 160 characters.';
+    } else {
+      updates.bankName = val;
+    }
+  }
+
+  if (body.bankIban !== undefined) {
+    const raw = typeof body.bankIban === 'string' ? body.bankIban : '';
+    const compact = raw.replace(/\s+/g, '').toUpperCase();
+    const isValidGeneralIban = /^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/.test(compact);
+    const isValidTrLength = !compact.startsWith('TR') || compact.length === 26;
+    if (!isValidGeneralIban || !isValidTrLength) {
+      errors.bankIban = 'bankIban must be a valid IBAN (26 characters for TR IBANs).';
+    } else {
+      updates.bankIban = formatIbanGroups(compact);
+    }
+  }
+
+  if (Object.keys(errors).length > 0) {
+    throw new ApiHttpError(
+      400,
+      'VALIDATION_ERROR',
+      'One or more settings fields failed validation.',
+      errors
+    );
+  }
+
+  const { settings: currentSettings } = await readComplexSettingsFromD1(env);
+  const nextSettings: ComplexSettingsDto = {
+    ...currentSettings,
+    ...updates,
+  };
+
+  const nowIso = new Date().toISOString();
+  const fieldToKey: Array<{
+    field: keyof ComplexSettingsDto;
+    metaKey: (typeof SETTINGS_METADATA_KEYS)[number];
+  }> = [
+    { field: 'complexName', metaKey: 'complex_name' },
+    { field: 'defaultAidat', metaKey: 'default_aidat' },
+    { field: 'bankRecipient', metaKey: 'bank_recipient' },
+    { field: 'bankName', metaKey: 'bank_name' },
+    { field: 'bankIban', metaKey: 'bank_iban' },
+  ];
+
+  const statements: D1PreparedStatement[] = [];
+  const updatedKeys: string[] = [];
+  const previousValues: Record<string, string | number> = {};
+  const newValues: Record<string, string | number> = {};
+
+  for (const item of fieldToKey) {
+    if (updates[item.field] !== undefined) {
+      updatedKeys.push(item.field);
+      previousValues[item.field] = currentSettings[item.field];
+      newValues[item.field] = nextSettings[item.field];
+      statements.push(
+        env.DB.prepare(
+          `INSERT INTO system_metadata (key, value, updated_at)
+           VALUES (?, ?, ?)
+           ON CONFLICT(key) DO UPDATE SET
+             value = excluded.value,
+             updated_at = excluded.updated_at`
+        ).bind(item.metaKey, String(nextSettings[item.field]), nowIso)
+      );
+    }
+  }
+
+  await env.DB.batch(statements);
+
+  await writeAuditLog(env, {
+    actorPersonId: manager.personId,
+    action: 'admin.settings.updated',
+    targetKind: 'system_metadata',
+    targetId: 'abr1_settings',
+    metadata: {
+      updatedKeys,
+      previousValues,
+      newValues,
+    },
+    requestId: ctx.requestId,
+  });
+
+  return jsonSuccess({ settings: nextSettings, updatedAt: nowIso }, env, ctx, 200);
+}
+
+export async function handleAdminListApartments(
+  request: Request,
+  env: Env,
+  ctx: RequestContext
+): Promise<Response> {
+  assertMethod(request, ['GET']);
+  await requireManager(request, env, ctx);
+
+  const nowIso = new Date().toISOString();
+
+  const [aptsRes, linksRes] = await Promise.all([
+    env.DB.prepare(
+      `SELECT id, block, unit_number, floor, layout
+       FROM apartments
+       ORDER BY block ASC, unit_number ASC`
+    ).all<{
+      id: string;
+      block: 'A' | 'B';
+      unit_number: number;
+      floor: number | null;
+      layout: string | null;
+    }>(),
+    env.DB.prepare(
+      `SELECT
+         pa.id AS relationship_id,
+         pa.apartment_id,
+         pa.person_id,
+         pa.relationship_type,
+         pa.is_primary_contact,
+         pa.can_view_finances,
+         pa.valid_from,
+         pa.valid_to,
+         p.legal_original_name,
+         p.email,
+         p.phone,
+         p.status
+       FROM person_apartments pa
+       INNER JOIN people p ON p.id = pa.person_id
+       WHERE pa.is_active = 1
+       ORDER BY pa.is_primary_contact DESC,
+                CASE pa.relationship_type
+                  WHEN 'owner' THEN 0
+                  WHEN 'co_owner' THEN 1
+                  WHEN 'tenant' THEN 2
+                  WHEN 'family_member' THEN 3
+                  ELSE 4
+                END ASC,
+                p.legal_original_name ASC`
+    ).all<{
+      relationship_id: string;
+      apartment_id: string;
+      person_id: string;
+      relationship_type: ApartmentRelationshipType;
+      is_primary_contact: number;
+      can_view_finances: number;
+      valid_from: string;
+      valid_to: string | null;
+      legal_original_name: string;
+      email: string | null;
+      phone: string | null;
+      status: 'invited' | 'active' | 'suspended';
+    }>(),
+  ]);
+
+  const peopleByApartment = new Map<
+    string,
+    Array<{
+      relationshipId: string;
+      personId: string;
+      legalOriginalName: string;
+      email: string | null;
+      phone: string | null;
+      status: 'invited' | 'active' | 'suspended';
+      relationshipType: ApartmentRelationshipType;
+      isPrimaryContact: boolean;
+      canViewFinances: boolean;
+      validFrom: string;
+      validTo: string | null;
+    }>
+  >();
+
+  for (const row of linksRes.results ?? []) {
+    if (row.valid_from > nowIso) continue;
+    if (row.valid_to && row.valid_to <= nowIso) continue;
+    const list = peopleByApartment.get(row.apartment_id) ?? [];
+    list.push({
+      relationshipId: row.relationship_id,
+      personId: row.person_id,
+      legalOriginalName: row.legal_original_name,
+      email: row.email,
+      phone: row.phone,
+      status: row.status,
+      relationshipType: row.relationship_type,
+      isPrimaryContact: row.is_primary_contact === 1,
+      canViewFinances: row.can_view_finances === 1,
+      validFrom: row.valid_from,
+      validTo: row.valid_to,
+    });
+    peopleByApartment.set(row.apartment_id, list);
+  }
+
+  const apartments = (aptsRes.results ?? []).map((row) => ({
+    apartmentId: row.id,
+    block: row.block,
+    unitNumber: Number(row.unit_number),
+    floor: row.floor !== null ? Number(row.floor) : null,
+    layout: row.layout,
+    people: peopleByApartment.get(row.id) ?? [],
+  }));
+
+  return jsonSuccess({ apartments }, env, ctx, 200);
+}
+
+export async function handleAdminSetPersonStatus(
+  request: Request,
+  env: Env,
+  ctx: RequestContext,
+  targetPersonId: string
+): Promise<Response> {
+  assertMethod(request, ['PATCH']);
+  const manager = await requireManager(request, env, ctx);
+
+  const body = await parseJsonBody<{ status?: 'active' | 'suspended' }>(request);
+  const nextStatus = body.status;
+  if (nextStatus !== 'active' && nextStatus !== 'suspended') {
+    throw new ApiHttpError(
+      400,
+      'VALIDATION_ERROR',
+      "status must be 'active' or 'suspended'."
+    );
+  }
+
+  const targetPerson = await env.DB.prepare(
+    'SELECT id, status, password_hash FROM people WHERE id = ? LIMIT 1'
+  )
+    .bind(targetPersonId)
+    .first<{ id: string; status: 'invited' | 'active' | 'suspended'; password_hash: string | null }>();
+
+  if (!targetPerson) {
+    throw new ApiHttpError(404, 'PERSON_NOT_FOUND', 'Person not found.');
+  }
+
+  const nowIso = new Date().toISOString();
+
+  if (nextStatus === 'suspended') {
+    if (targetPersonId === manager.personId) {
+      throw new ApiHttpError(
+        409,
+        'CANNOT_SELF_SUSPEND',
+        'A manager cannot suspend their own account.'
+      );
+    }
+
+    const primaryMaster = await env.DB.prepare(
+      `SELECT pr.person_id
+       FROM person_roles pr
+       INNER JOIN people p ON p.id = pr.person_id
+       WHERE pr.role = 'MANAGER'
+         AND pr.is_active = 1
+         AND pr.revoked_at IS NULL
+         AND p.status = 'active'
+         AND pr.granted_by_person_id IS NULL
+       ORDER BY pr.granted_at ASC, p.created_at ASC, pr.person_id ASC
+       LIMIT 1`
+    ).first<{ person_id: string }>();
+
+    if (primaryMaster?.person_id === targetPerson.id) {
+      throw new ApiHttpError(
+        409,
+        'CANNOT_SUSPEND_PROTECTED_MASTER',
+        'The primary ABR1 Master Account cannot be suspended.'
+      );
+    }
+
+    const targetIsActiveManager = await env.DB.prepare(
+      `SELECT 1 AS ok
+       FROM person_roles
+       WHERE person_id = ? AND role = 'MANAGER' AND is_active = 1 AND revoked_at IS NULL
+       LIMIT 1`
+    )
+      .bind(targetPersonId)
+      .first<{ ok: number }>();
+
+    if (targetPerson.status === 'active' && targetIsActiveManager) {
+      const otherManagers = await env.DB.prepare(
+        `SELECT COUNT(*) AS count
+         FROM person_roles pr
+         INNER JOIN people p ON p.id = pr.person_id
+         WHERE pr.role = 'MANAGER'
+           AND pr.is_active = 1
+           AND pr.revoked_at IS NULL
+           AND p.status = 'active'
+           AND pr.person_id != ?`
+      )
+        .bind(targetPersonId)
+        .first<{ count: number }>();
+
+      if (Number(otherManagers?.count ?? 0) < 1) {
+        throw new ApiHttpError(
+          409,
+          'LAST_MANAGER_REQUIRED',
+          'At least one active MANAGER account must remain in the complex.'
+        );
+      }
+    }
+
+    if (targetPerson.status === 'suspended') {
+      const cleanupBatch = await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE sessions
+           SET revoked_at = ?, revoked_reason = 'account_suspended'
+           WHERE person_id = ? AND revoked_at IS NULL`
+        ).bind(nowIso, targetPersonId),
+        env.DB.prepare(
+          `UPDATE auth_action_tokens
+           SET revoked_at = ?, revoked_by_person_id = ?
+           WHERE person_id = ? AND used_at IS NULL AND revoked_at IS NULL`
+        ).bind(nowIso, manager.personId, targetPersonId),
+      ]);
+      const revokedSessionsCount = Number(cleanupBatch[0]?.meta?.changes ?? 0);
+      return jsonSuccess(
+        { personId: targetPersonId, status: 'suspended' as const, revokedSessionsCount },
+        env,
+        ctx,
+        200
+      );
+    }
+
+    const auditId = crypto.randomUUID();
+    const batchResults = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE people
+         SET status = 'suspended',
+             updated_at = ?
+         WHERE id = ?
+           AND status != 'suspended'
+           AND (
+             status != 'active'
+             OR NOT EXISTS (
+               SELECT 1 FROM person_roles pr_target
+               WHERE pr_target.person_id = people.id
+                 AND pr_target.role = 'MANAGER'
+                 AND pr_target.is_active = 1
+                 AND pr_target.revoked_at IS NULL
+             )
+             OR EXISTS (
+               SELECT 1 FROM person_roles pr_other
+               INNER JOIN people p_other ON p_other.id = pr_other.person_id
+               WHERE pr_other.role = 'MANAGER'
+                 AND pr_other.is_active = 1
+                 AND pr_other.revoked_at IS NULL
+                 AND p_other.status = 'active'
+                 AND pr_other.person_id != people.id
+             )
+           )`
+      ).bind(nowIso, targetPersonId),
+      env.DB.prepare(
+        `UPDATE sessions
+         SET revoked_at = ?,
+             revoked_reason = 'account_suspended'
+         WHERE person_id = ?
+           AND revoked_at IS NULL
+           AND EXISTS (SELECT 1 FROM people WHERE id = ? AND status = 'suspended')`
+      ).bind(nowIso, targetPersonId, targetPersonId),
+      env.DB.prepare(
+        `UPDATE auth_action_tokens
+         SET revoked_at = ?,
+             revoked_by_person_id = ?
+         WHERE person_id = ?
+           AND used_at IS NULL
+           AND revoked_at IS NULL
+           AND EXISTS (SELECT 1 FROM people WHERE id = ? AND status = 'suspended')`
+      ).bind(nowIso, manager.personId, targetPersonId, targetPersonId),
+      env.DB.prepare(
+        `INSERT INTO audit_log (
+           id, actor_person_id, action, target_kind, target_id, metadata_json, request_id, created_at
+         )
+         SELECT
+           ?, ?, 'admin.person.suspended', 'person', ?,
+           json_object(
+             'previousStatus', ?,
+             'revokedSessionsCount', (
+               SELECT COUNT(*) FROM sessions
+               WHERE person_id = ? AND revoked_reason = 'account_suspended' AND revoked_at = ?
+             )
+           ),
+           ?, ?
+         WHERE EXISTS (
+           SELECT 1 FROM people WHERE id = ? AND status = 'suspended' AND updated_at = ?
+         ) AND NOT EXISTS (
+           SELECT 1 FROM audit_log
+           WHERE target_kind = 'person'
+             AND target_id = ?
+             AND action = 'admin.person.suspended'
+             AND created_at = ?
+         )`
+      ).bind(
+        auditId,
+        manager.personId,
+        targetPersonId,
+        targetPerson.status,
+        targetPersonId,
+        nowIso,
+        ctx.requestId,
+        nowIso,
+        targetPersonId,
+        nowIso,
+        targetPersonId,
+        nowIso
+      ),
+    ]);
+
+    const peopleChanged = Number(batchResults[0]?.meta?.changes ?? 0);
+    const revokedSessionsCount = Number(batchResults[1]?.meta?.changes ?? 0);
+
+    if (peopleChanged === 0) {
+      const current = await env.DB.prepare('SELECT status FROM people WHERE id = ? LIMIT 1')
+        .bind(targetPersonId)
+        .first<{ status: string }>();
+      if (!current) {
+        throw new ApiHttpError(404, 'PERSON_NOT_FOUND', 'Person not found.');
+      }
+      if (current.status === 'active') {
+        throw new ApiHttpError(
+          409,
+          'LAST_MANAGER_REQUIRED',
+          'At least one active MANAGER account must remain in the complex.'
+        );
+      }
+    }
+
+    return jsonSuccess(
+      {
+        personId: targetPersonId,
+        status: 'suspended' as const,
+        revokedSessionsCount,
+      },
+      env,
+      ctx,
+      200
+    );
+  }
+
+  // Reactivation ('active')
+  if (!targetPerson.password_hash) {
+    throw new ApiHttpError(
+      409,
+      'ACCOUNT_NOT_ACTIVATED',
+      'Cannot activate an account without a password. Issue an activation token instead.'
+    );
+  }
+
+  if (targetPerson.status === 'active') {
+    return jsonSuccess(
+      { personId: targetPersonId, status: 'active' as const, revokedSessionsCount: 0 },
+      env,
+      ctx,
+      200
+    );
+  }
+
+  const auditId = crypto.randomUUID();
+  const metadataJson = JSON.stringify({ previousStatus: targetPerson.status });
+
+  const batchResults = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE people
+       SET status = 'active',
+           failed_login_count = 0,
+           locked_until = NULL,
+           updated_at = ?
+       WHERE id = ?
+         AND status != 'active'
+         AND password_hash IS NOT NULL`
+    ).bind(nowIso, targetPersonId),
+    env.DB.prepare(
+      `INSERT INTO audit_log (
+         id, actor_person_id, action, target_kind, target_id, metadata_json, request_id, created_at
+       )
+       SELECT ?, ?, 'admin.person.reactivated', 'person', ?, ?, ?, ?
+       WHERE EXISTS (
+         SELECT 1 FROM people WHERE id = ? AND status = 'active' AND updated_at = ?
+       ) AND NOT EXISTS (
+         SELECT 1 FROM audit_log
+         WHERE target_kind = 'person'
+           AND target_id = ?
+           AND action = 'admin.person.reactivated'
+           AND created_at = ?
+       )`
+    ).bind(
+      auditId,
+      manager.personId,
+      targetPersonId,
+      metadataJson,
+      ctx.requestId,
+      nowIso,
+      targetPersonId,
+      nowIso,
+      targetPersonId,
+      nowIso
+    ),
+  ]);
+
+  if (Number(batchResults[0]?.meta?.changes ?? 0) === 0) {
+    const current = await env.DB.prepare(
+      'SELECT status, password_hash FROM people WHERE id = ? LIMIT 1'
+    )
+      .bind(targetPersonId)
+      .first<{ status: string; password_hash: string | null }>();
+    if (!current) {
+      throw new ApiHttpError(404, 'PERSON_NOT_FOUND', 'Person not found.');
+    }
+    if (!current.password_hash) {
+      throw new ApiHttpError(
+        409,
+        'ACCOUNT_NOT_ACTIVATED',
+        'Cannot activate an account without a password. Issue an activation token instead.'
+      );
+    }
+  }
+
+  return jsonSuccess(
+    {
+      personId: targetPersonId,
+      status: 'active' as const,
+      revokedSessionsCount: 0,
+    },
+    env,
+    ctx,
+    200
+  );
+}
+
