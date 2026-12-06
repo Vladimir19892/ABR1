@@ -69,6 +69,17 @@ export function formatRateMicros(micros: number, lang: LanguageCode): string {
   }).format(rate);
 }
 
+export const INITIAL_FX_RATE_STRINGS: Record<FinanceCurrency, string> = {
+  TRY: '1',
+  USD: '50.95',
+  EUR: '55.17',
+  GBP: '66.19',
+};
+
+export function getInitialFxRateInput(currency: FinanceCurrency): string {
+  return currency === 'TRY' ? '' : INITIAL_FX_RATE_STRINGS[currency];
+}
+
 export function formatTRYForLocale(
   amount: number,
   lang: LanguageCode,

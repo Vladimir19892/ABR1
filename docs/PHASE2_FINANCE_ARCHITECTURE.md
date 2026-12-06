@@ -76,11 +76,17 @@
 
 ---
 
-## 5. Денежная точность и мультивалютность (`TRY`, `EUR`, `GBP`)
+## 5. Денежная точность и мультивалютность (`TRY`, `USD`, `EUR`, `GBP`)
 
-- Базовая валюта балансов и FIFO — `TRY` (`INTEGER` kuruş, `1 TRY = 100 kuruş`).
-- Для операций в `EUR`/`GBP` сохраняются `original_currency`, `original_amount_minor` (`INTEGER`), ручной `exchange_rate_micros` (`10^-6`) и `amount_try_kurus`.
+- Базовая валюта балансов, отчётности и FIFO — `TRY` (`INTEGER` kuruş, `1 TRY = 100 kuruş`).
+- Поддерживаемые валюты операций: `TRY`, `USD`, `EUR`, `GBP` (миграция `migrations/0008_finance_usd_support.sql` аддитивно обновляет SQL `CHECK`-ограничения таблиц `charges`, `payments`, `expenses` с сохранением всех данных, ключей, индексов, триггеров и связей `payment_allocations`).
+- Начальные курсы по умолчанию в финансовых формах (доступны для ручного редактирования `MANAGER` и `ACCOUNTANT` до отправки, без автозагрузки и внешних FX API):
+  - `1 USD = 50.95 TRY`
+  - `1 EUR = 55.17 TRY`
+  - `1 GBP = 66.19 TRY`
+  - `1 TRY = 1 TRY`
+- Для операций в `USD`/`EUR`/`GBP` сохраняются `original_currency`, `original_amount_minor` (`INTEGER`), фактический `exchange_rate_micros` (`10^-6`) и `amount_try_kurus`.
 - Пересчёт в `TRY kuruş` выполняется через `BigInt`:
   `tryKurus = (BigInt(originalAmountMinor) * BigInt(exchangeRateMicros) + 500_000n) / 1_000_000n`
   с проверкой границ и `Number.isSafeInteger(...)` до привязки параметров в D1.
-- Авансы сохраняются в `TRY kuruş` момента оплаты без задней курсовой переоценки.
+- Исторические курсы зафиксированы неизменяемыми; авансы сохраняются в `TRY kuruş` момента оплаты без задней курсовой переоценки.

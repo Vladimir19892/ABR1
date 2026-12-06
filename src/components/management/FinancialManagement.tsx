@@ -27,10 +27,10 @@ import {
 } from '../../types/abr1';
 import { AdaptiveDataView } from '../common/AdaptiveDataView';
 import { Modal } from '../common/Modal';
-import { getAvailablePeriodKeys, getCurrentPeriodKey, shiftPeriodKey } from '../../utils/formatters';
+import { getAvailablePeriodKeys, getCurrentPeriodKey, getInitialFxRateInput, shiftPeriodKey } from '../../utils/formatters';
 
 const DEMO_PAYMENT_METHODS = ['Банковский перевод', 'Наличные'] as const;
-const API_CURRENCIES: FinanceCurrency[] = ['TRY', 'EUR', 'GBP'];
+const API_CURRENCIES: FinanceCurrency[] = ['TRY', 'USD', 'EUR', 'GBP'];
 const API_METHODS: FinancePaymentMethod[] = ['bank_transfer', 'cash', 'card', 'other'];
 const DEFAULT_EXPENSE_CATEGORIES = [
   'electricity',
@@ -1598,8 +1598,9 @@ export function FinancialManagement() {
                 <select
                   value={chargeCurrency}
                   onChange={(e) => {
-                    setChargeCurrency(e.target.value as FinanceCurrency);
-                    if (e.target.value === 'TRY') setChargeExchangeRate('');
+                    const nextCurrency = e.target.value as FinanceCurrency;
+                    setChargeCurrency(nextCurrency);
+                    setChargeExchangeRate(getInitialFxRateInput(nextCurrency));
                     setChargeIdemKey(createFinanceIdempotencyKey());
                   }}
                   className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-semibold text-primary"
@@ -1626,7 +1627,7 @@ export function FinancialManagement() {
                     step="0.0001"
                     min="0.01"
                     dir="ltr"
-                    placeholder="38.50"
+                    placeholder={getInitialFxRateInput(chargeCurrency)}
                     value={chargeExchangeRate}
                     onChange={(e) => {
                       setChargeExchangeRate(e.target.value);
@@ -1929,8 +1930,9 @@ export function FinancialManagement() {
                     <select
                       value={expenseCurrency}
                       onChange={(e) => {
-                        setExpenseCurrency(e.target.value as FinanceCurrency);
-                        if (e.target.value === 'TRY') setExpenseExchangeRate('');
+                        const nextCurrency = e.target.value as FinanceCurrency;
+                        setExpenseCurrency(nextCurrency);
+                        setExpenseExchangeRate(getInitialFxRateInput(nextCurrency));
                         setExpenseIdemKey(createFinanceIdempotencyKey());
                       }}
                       className="w-full min-w-0 px-2.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-semibold text-primary"
@@ -1956,7 +1958,7 @@ export function FinancialManagement() {
                       step="0.0001"
                       min="0.01"
                       dir="ltr"
-                      placeholder="38.50"
+                      placeholder={getInitialFxRateInput(expenseCurrency)}
                       value={expenseExchangeRate}
                       onChange={(e) => {
                         setExpenseExchangeRate(e.target.value);
@@ -2287,8 +2289,9 @@ export function FinancialManagement() {
                 <select
                   value={payCurrency}
                   onChange={(e) => {
-                    setPayCurrency(e.target.value as FinanceCurrency);
-                    if (e.target.value === 'TRY') setPayExchangeRate('');
+                    const nextCurrency = e.target.value as FinanceCurrency;
+                    setPayCurrency(nextCurrency);
+                    setPayExchangeRate(getInitialFxRateInput(nextCurrency));
                     setPayIdemKey(createFinanceIdempotencyKey());
                   }}
                   className="w-full min-w-0 max-w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-semibold text-primary"
@@ -2332,7 +2335,7 @@ export function FinancialManagement() {
                     step="0.0001"
                     min="0.01"
                     dir="ltr"
-                    placeholder="38.50"
+                    placeholder={getInitialFxRateInput(payCurrency)}
                     value={payExchangeRate}
                     onChange={(e) => {
                       setPayExchangeRate(e.target.value);

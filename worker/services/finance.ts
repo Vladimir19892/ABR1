@@ -5,12 +5,12 @@ import type { AuthenticatedActor } from '../security/rbac';
 import type { Env, RequestContext } from '../types';
 import { prepareAuditLogStatement } from './audit';
 
-export type FinanceCurrency = 'TRY' | 'EUR' | 'GBP';
+export type FinanceCurrency = 'TRY' | 'USD' | 'EUR' | 'GBP';
 export type FinancePaymentMethod = 'bank_transfer' | 'cash' | 'card' | 'other';
 export type FinanceChargeKind = 'monthly_aidat' | 'additional' | 'adjustment';
 export type FinanceScope = 'all' | 'A' | 'B';
 
-export const VALID_CURRENCIES = new Set<FinanceCurrency>(['TRY', 'EUR', 'GBP']);
+export const VALID_CURRENCIES = new Set<FinanceCurrency>(['TRY', 'USD', 'EUR', 'GBP']);
 export const VALID_METHODS = new Set<FinancePaymentMethod>([
   'bank_transfer',
   'cash',
@@ -143,7 +143,7 @@ export function assertValidIdempotencyKey(raw: unknown): string {
 export function assertValidCurrency(raw: unknown): FinanceCurrency {
   const val = (typeof raw === 'string' ? raw.trim().toUpperCase() : 'TRY') as FinanceCurrency;
   if (!VALID_CURRENCIES.has(val)) {
-    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'currency must be TRY, EUR, or GBP.');
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'currency must be TRY, USD, EUR, or GBP.');
   }
   return val;
 }

@@ -25,7 +25,7 @@ import {
 import { AdaptiveDataView } from '../common/AdaptiveDataView';
 import { Modal } from '../common/Modal';
 import { ServiceDeskStatusLabel } from '../common/StatusLabel';
-import { getCurrentPeriodKey } from '../../utils/formatters';
+import { getCurrentPeriodKey, getInitialFxRateInput } from '../../utils/formatters';
 
 const OCCUPANCY_OPTIONS: OccupancyStatus[] = [
   'Проживает собственник',
@@ -34,7 +34,7 @@ const OCCUPANCY_OPTIONS: OccupancyStatus[] = [
 ];
 
 const DEMO_PAYMENT_METHODS = ['Банковский перевод', 'Наличные'] as const;
-const API_CURRENCIES: FinanceCurrency[] = ['TRY', 'EUR', 'GBP'];
+const API_CURRENCIES: FinanceCurrency[] = ['TRY', 'USD', 'EUR', 'GBP'];
 const API_METHODS: FinancePaymentMethod[] = ['bank_transfer', 'cash', 'card', 'other'];
 
 function getIstanbulTodayIsoClient(): string {
@@ -1160,8 +1160,9 @@ export function ApartmentDetails() {
                 <select
                   value={payCurrency}
                   onChange={(e) => {
-                    setPayCurrency(e.target.value as FinanceCurrency);
-                    if (e.target.value === 'TRY') setPayExchangeRate('');
+                    const nextCurrency = e.target.value as FinanceCurrency;
+                    setPayCurrency(nextCurrency);
+                    setPayExchangeRate(getInitialFxRateInput(nextCurrency));
                     setPayIdemKey(createFinanceIdempotencyKey());
                   }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm font-semibold text-primary"
@@ -1187,7 +1188,7 @@ export function ApartmentDetails() {
                   step="0.0001"
                   min="0.01"
                   dir="ltr"
-                  placeholder="38.50"
+                  placeholder={getInitialFxRateInput(payCurrency)}
                   value={payExchangeRate}
                   onChange={(e) => {
                     setPayExchangeRate(e.target.value);

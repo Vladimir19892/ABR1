@@ -441,7 +441,7 @@ export interface ServiceDeskStaffMember {
 }
 
 // Phase 2: Finance Ledger types
-export type FinanceCurrency = 'TRY' | 'EUR' | 'GBP';
+export type FinanceCurrency = 'TRY' | 'USD' | 'EUR' | 'GBP';
 export type FinancePaymentMethod = 'bank_transfer' | 'cash' | 'card' | 'other';
 export type FinanceScope = 'all' | 'A' | 'B';
 export type FinanceChargeKind = 'monthly_aidat' | 'additional' | 'adjustment';

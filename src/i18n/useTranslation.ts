@@ -3,6 +3,7 @@ import {
   Announcement,
   AuditLogEntry,
   ComplexDocument,
+  FinanceCurrency,
   InternalNote,
   MaintenanceRequest,
   RequestMessage,
@@ -55,12 +56,12 @@ export function useTranslation() {
       formatTRYForLocale(amount, language, opts),
     formatCurrency: (
       amount: number,
-      currency: 'TRY' | 'EUR' | 'GBP',
+      currency: FinanceCurrency,
       opts?: { signed?: boolean; invertSign?: boolean; fractionDigits?: number }
     ) => formatCurrencyForLocale(amount, currency, language, opts),
     formatMinorMoney: (
       minorAmount: number,
-      currency: 'TRY' | 'EUR' | 'GBP' = 'TRY',
+      currency: FinanceCurrency = 'TRY',
       opts?: { signed?: boolean; invertSign?: boolean; fractionDigits?: number }
     ) => formatMinorCurrencyForLocale(minorAmount, currency, language, opts),
     formatRate: (micros: number) => formatRateMicros(micros, language),
