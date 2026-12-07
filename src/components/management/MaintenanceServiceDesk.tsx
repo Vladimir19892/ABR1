@@ -9,6 +9,7 @@ import {
   ServiceDeskStaffMember,
   ServiceDeskStatus,
 } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 import { AdaptiveDataView } from '../common/AdaptiveDataView';
 import { ServiceDeskPriorityLabel, ServiceDeskStatusLabel } from '../common/StatusLabel';
 
@@ -93,6 +94,9 @@ export function MaintenanceServiceDesk() {
         r.title.toLowerCase().includes(q) ||
         r.description.toLowerCase().includes(q) ||
         (r.apartmentId ?? '').toLowerCase().includes(q) ||
+        (r.apartmentId
+          ? formatApartmentCode(r.apartmentId, r.apartmentBlock, r.apartmentUnitNumber).toLowerCase().includes(q)
+          : false) ||
         (r.authorName ?? '').toLowerCase().includes(q)
       );
     });
@@ -291,7 +295,10 @@ export function MaintenanceServiceDesk() {
                         <span className="font-semibold text-primary">
                           {r.apartmentId ? (
                             <>
-                              {t.common.aptShort} <bdi dir="ltr">{r.apartmentId}</bdi>
+                              {t.common.aptShort}{' '}
+                              <bdi dir="ltr">
+                                {formatApartmentCode(r.apartmentId, r.apartmentBlock, r.apartmentUnitNumber)}
+                              </bdi>
                             </>
                           ) : (
                             t.serviceDesk.locations[r.locationArea]
@@ -339,7 +346,10 @@ export function MaintenanceServiceDesk() {
                 render: (r) =>
                   r.apartmentId ? (
                     <>
-                      {t.common.aptShort} <bdi dir="ltr">{r.apartmentId}</bdi>
+                      {t.common.aptShort}{' '}
+                      <bdi dir="ltr">
+                        {formatApartmentCode(r.apartmentId, r.apartmentBlock, r.apartmentUnitNumber)}
+                      </bdi>
                     </>
                   ) : (
                     t.serviceDesk.locations[r.locationArea]
@@ -387,7 +397,10 @@ export function MaintenanceServiceDesk() {
                   <span>
                     {r.apartmentId ? (
                       <>
-                        {t.common.aptShort} <bdi dir="ltr">{r.apartmentId}</bdi>
+                        {t.common.aptShort}{' '}
+                        <bdi dir="ltr">
+                          {formatApartmentCode(r.apartmentId, r.apartmentBlock, r.apartmentUnitNumber)}
+                        </bdi>
                       </>
                     ) : (
                       t.serviceDesk.locations[r.locationArea]

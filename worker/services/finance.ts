@@ -529,7 +529,7 @@ function prepareIdempotencyInsertStatement(
 
 async function readSingleApartmentSnapshot(env: Env, apartmentId: string) {
   const [aptRes, stateRes, chargesRes, paymentsRes, allocsRes] = await env.DB.batch([
-    env.DB.prepare('SELECT id, block, floor, layout FROM apartments WHERE id = ? LIMIT 1').bind(
+    env.DB.prepare('SELECT id, block, unit_number, floor, layout FROM apartments WHERE id = ? LIMIT 1').bind(
       apartmentId
     ),
     env.DB.prepare(
@@ -559,6 +559,7 @@ async function readSingleApartmentSnapshot(env: Env, apartmentId: string) {
   const apartment = (aptRes.results?.[0] ?? null) as {
     id: string;
     block: 'A' | 'B';
+    unit_number: number;
     floor: number | null;
     layout: string | null;
   } | null;
@@ -671,7 +672,8 @@ export async function recordPayment(
   const snapshot = await readSingleApartmentSnapshot(env, apartmentId);
   const nowIso = new Date().toISOString();
   const paymentId = crypto.randomUUID();
-  const receiptCode = generateOperationCode('PAY', apartmentId);
+  const aptCodeSuffix = `${snapshot.apartment.block}${String(snapshot.apartment.unit_number).padStart(2, '0')}`;
+  const receiptCode = generateOperationCode('PAY', aptCodeSuffix);
 
   const newPayment: PostedPaymentRow = {
     id: paymentId,
@@ -917,7 +919,8 @@ export async function createSingleCharge(
 
   const nowIso = new Date().toISOString();
   const chargeId = crypto.randomUUID();
-  const chargeCode = generateOperationCode(chargeKind === 'monthly_aidat' ? 'CHG' : 'ADD', apartmentId);
+  const aptCodeSuffix = `${snapshot.apartment.block}${String(snapshot.apartment.unit_number).padStart(2, '0')}`;
+  const chargeCode = generateOperationCode(chargeKind === 'monthly_aidat' ? 'CHG' : 'ADD', aptCodeSuffix);
 
   const newCharge: ActiveChargeRow = {
     id: chargeId,
@@ -1153,9 +1156,9 @@ export async function createBulkCharges(
   // Step 1-2: Consistent read snapshot across the entire scope using <= 1 bound parameter per query
   const aptQuery =
     scope === 'all'
-      ? env.DB.prepare('SELECT id, block FROM apartments ORDER BY block ASC, unit_number ASC')
+      ? env.DB.prepare('SELECT id, block, unit_number FROM apartments ORDER BY block ASC, unit_number ASC')
       : env.DB.prepare(
-          'SELECT id, block FROM apartments WHERE block = ? ORDER BY unit_number ASC'
+          'SELECT id, block, unit_number FROM apartments WHERE block = ? ORDER BY unit_number ASC'
         ).bind(scope);
   const stateQuery =
     scope === 'all'
@@ -1219,7 +1222,7 @@ export async function createBulkCharges(
     allocsQuery,
   ]);
 
-  const apartments = (aptRes.results ?? []) as Array<{ id: string; block: 'A' | 'B' }>;
+  const apartments = (aptRes.results ?? []) as Array<{ id: string; block: 'A' | 'B'; unit_number: number }>;
   if (apartments.length === 0) {
     throw new ApiHttpError(400, 'VALIDATION_ERROR', 'No apartments found in selected scope.');
   }
@@ -1293,9 +1296,10 @@ export async function createBulkCharges(
   for (const apt of apartments) {
     const st = stateByApt.get(apt.id)!;
     const chargeId = crypto.randomUUID();
+    const aptCodeSuffix = `${apt.block}${String(apt.unit_number).padStart(2, '0')}`;
     const chargeCode = generateOperationCode(
       chargeKind === 'monthly_aidat' ? 'CHG' : 'ADD',
-      apt.id
+      aptCodeSuffix
     );
     const newCharge: ActiveChargeRow = {
       id: chargeId,
@@ -2222,24 +2226,26 @@ async function loadSystemFinanceSettings(env: Env) {
 
 export async function getPaymentInstructions(env: Env, apartmentId: string) {
   const [aptRow, settings] = await Promise.all([
-    env.DB.prepare('SELECT id, block, floor, layout FROM apartments WHERE id = ? LIMIT 1')
+    env.DB.prepare('SELECT id, block, unit_number, floor, layout, occupancy_status FROM apartments WHERE id = ? LIMIT 1')
       .bind(apartmentId)
-      .first<{ id: string; block: 'A' | 'B'; floor: number | null; layout: string | null }>(),
+      .first<{ id: string; block: 'A' | 'B'; unit_number: number; floor: number | null; layout: string | null; occupancy_status?: string }>(),
     loadSystemFinanceSettings(env),
   ]);
   if (!aptRow) {
     throw new ApiHttpError(404, 'APARTMENT_NOT_FOUND', `Apartment ${apartmentId} not found.`);
   }
+  const formattedCode = `${aptRow.block}-${String(aptRow.unit_number).padStart(2, '0')}`;
   return {
     apartmentId: aptRow.id,
     block: aptRow.block,
+    unitNumber: Number(aptRow.unit_number),
     complexName: settings.complexName,
     bankRecipient: settings.bankRecipient,
     bankName: settings.bankName,
     bankIban: settings.bankIban,
     defaultAidatTry: settings.defaultAidatTry,
     defaultAidatKurus: settings.defaultAidatKurus,
-    reference: `Aidat ABR1 ${aptRow.id}`,
+    reference: `Aidat ABR1 ${formattedCode}`,
   };
 }
 
@@ -2265,7 +2271,7 @@ export async function getFinanceApartments(env: Env) {
         `SELECT key, value FROM system_metadata WHERE key = 'default_aidat' LIMIT 1`
       ),
       env.DB.prepare(
-        'SELECT id, block, unit_number, floor, layout FROM apartments ORDER BY block ASC, unit_number ASC'
+        'SELECT id, block, unit_number, floor, layout, occupancy_status FROM apartments ORDER BY block ASC, unit_number ASC'
       ),
       env.DB.prepare(
         `SELECT pa.apartment_id, pa.relationship_type, pa.is_primary_contact, p.legal_original_name
@@ -2399,6 +2405,7 @@ export async function getFinanceApartments(env: Env) {
       unit_number: number;
       floor: number | null;
       layout: string | null;
+      occupancy_status?: string;
     }>
   ).map((apt) => {
     const c = chargesMap.get(apt.id) ?? { total: 0, year: 0 };
@@ -2415,6 +2422,7 @@ export async function getFinanceApartments(env: Env) {
       unitNumber: apt.unit_number,
       floor: apt.floor,
       layout: apt.layout,
+      occupancyStatus: apt.occupancy_status ?? 'unknown',
       ownerName: (ownersByApt.get(apt.id) ?? []).join(', ') || null,
       occupantName: (occupantsByApt.get(apt.id) ?? []).join(', ') || null,
       defaultAidatKurus,
@@ -2580,9 +2588,9 @@ export async function getApartmentFinanceDetail(env: Env, apartmentId: string) {
   const currentYear = getIstanbulPeriodKey().slice(0, 4);
 
   const [aptRow, stateRow, settings, chargesRes, paymentsRes, allocRes] = await Promise.all([
-    env.DB.prepare('SELECT id, block, unit_number, floor, layout FROM apartments WHERE id = ? LIMIT 1')
+    env.DB.prepare('SELECT id, block, unit_number, floor, layout, occupancy_status FROM apartments WHERE id = ? LIMIT 1')
       .bind(apartmentId)
-      .first<{ id: string; block: 'A' | 'B'; unit_number: number; floor: number | null; layout: string | null }>(),
+      .first<{ id: string; block: 'A' | 'B'; unit_number: number; floor: number | null; layout: string | null; occupancy_status?: string }>(),
     env.DB.prepare('SELECT version, updated_at FROM apartment_finance_state WHERE apartment_id = ? LIMIT 1')
       .bind(apartmentId)
       .first<{ version: number; updated_at: string }>(),
@@ -2808,6 +2816,7 @@ export async function getApartmentFinanceDetail(env: Env, apartmentId: string) {
       unitNumber: aptRow.unit_number,
       floor: aptRow.floor,
       layout: aptRow.layout,
+      occupancyStatus: aptRow.occupancy_status ?? 'unknown',
       version: stateRow?.version ?? 0,
       defaultAidatKurus: settings.defaultAidatKurus,
       chargedTotalKurus,
@@ -2841,7 +2850,7 @@ export async function getFinanceLedger(
   const includeReversed = filters.includeReversed !== false;
   const [chargesRes, paymentsRes, expensesRes, allocsRes, catsRes] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT c.id, c.charge_code, c.apartment_id, a.block, c.charge_kind, c.period_key, c.due_date, c.title, c.comment,
+      `SELECT c.id, c.charge_code, c.apartment_id, a.block, a.unit_number, c.charge_kind, c.period_key, c.due_date, c.title, c.comment,
               c.original_currency, c.original_amount_minor, c.exchange_rate_micros, c.amount_try_kurus,
               c.status, c.void_reason, c.created_at, p.legal_original_name AS created_by_name
        FROM charges c
@@ -2851,7 +2860,7 @@ export async function getFinanceLedger(
        LIMIT 500`
     ),
     env.DB.prepare(
-      `SELECT pay.id, pay.receipt_code, pay.apartment_id, a.block, pay.payment_date, pay.period_key, pay.method, pay.comment,
+      `SELECT pay.id, pay.receipt_code, pay.apartment_id, a.block, a.unit_number, pay.payment_date, pay.period_key, pay.method, pay.comment,
               pay.original_currency, pay.original_amount_minor, pay.exchange_rate_micros, pay.amount_try_kurus,
               pay.status, pay.reversal_reason, pay.created_at, p.legal_original_name AS created_by_name
        FROM payments pay
@@ -2908,6 +2917,7 @@ export async function getFinanceLedger(
         chargeKind,
         apartmentId: String(r.apartment_id),
         block: String(r.block) as 'A' | 'B' | 'COMPLEX',
+        unitNumber: Number(r.unit_number),
         date: String(r.due_date),
         periodKey: String(r.period_key),
         categoryCode: chargeKind === 'monthly_aidat' ? 'aidat' : 'additional',
@@ -2939,6 +2949,7 @@ export async function getFinanceLedger(
         chargeKind: null,
         apartmentId: String(r.apartment_id),
         block: String(r.block) as 'A' | 'B' | 'COMPLEX',
+        unitNumber: Number(r.unit_number),
         date: String(r.payment_date),
         periodKey: String(r.period_key),
         categoryCode: 'payment',
@@ -2965,6 +2976,7 @@ export async function getFinanceLedger(
       chargeKind: null,
       apartmentId: null,
       block: 'COMPLEX' as const,
+      unitNumber: null,
       date: String(r.expense_date),
       periodKey: String(r.period_key),
       categoryCode: String(r.category_code),
@@ -3000,9 +3012,14 @@ export async function getFinanceLedger(
       }
       if (filters.q && filters.q.trim()) {
         const q = filters.q.trim().toLowerCase();
+        const formattedCode =
+          item.unitNumber !== null && (item.block === 'A' || item.block === 'B')
+            ? `${item.block}-${String(item.unitNumber).padStart(2, '0')}`
+            : '';
         const hay = [
           item.code,
           item.apartmentId ?? '',
+          formattedCode,
           item.title,
           item.comment ?? '',
           item.categoryCode,
@@ -3032,7 +3049,7 @@ export async function getTransactionDetail(
   if (kind === 'charge') {
     const [row, allocsRes] = await Promise.all([
       env.DB.prepare(
-        `SELECT c.*, a.block, p.legal_original_name AS created_by_name
+        `SELECT c.*, a.block, a.unit_number, p.legal_original_name AS created_by_name
          FROM charges c
          INNER JOIN apartments a ON a.id = c.apartment_id
          LEFT JOIN people p ON p.id = c.created_by_person_id
@@ -3071,6 +3088,7 @@ export async function getTransactionDetail(
       code: String(row.charge_code),
       apartmentId: String(row.apartment_id),
       block: String(row.block) as 'A' | 'B',
+      unitNumber: Number(row.unit_number),
       chargeKind: String(row.charge_kind) as FinanceChargeKind,
       date: String(row.due_date),
       periodKey: String(row.period_key),
@@ -3094,7 +3112,7 @@ export async function getTransactionDetail(
   if (kind === 'payment') {
     const [row, allocsRes, settings] = await Promise.all([
       env.DB.prepare(
-        `SELECT pay.*, a.block, p.legal_original_name AS created_by_name
+        `SELECT pay.*, a.block, a.unit_number, p.legal_original_name AS created_by_name
          FROM payments pay
          INNER JOIN apartments a ON a.id = pay.apartment_id
          LEFT JOIN people p ON p.id = pay.created_by_person_id
@@ -3135,6 +3153,7 @@ export async function getTransactionDetail(
       code: String(row.receipt_code),
       apartmentId: String(row.apartment_id),
       block: String(row.block) as 'A' | 'B',
+      unitNumber: Number(row.unit_number),
       method: String(row.method) as FinancePaymentMethod,
       date: String(row.payment_date),
       periodKey: String(row.period_key),

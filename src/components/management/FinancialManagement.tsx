@@ -27,7 +27,7 @@ import {
 } from '../../types/abr1';
 import { AdaptiveDataView } from '../common/AdaptiveDataView';
 import { Modal } from '../common/Modal';
-import { getAvailablePeriodKeys, getCurrentPeriodKey, getInitialFxRateInput, shiftPeriodKey } from '../../utils/formatters';
+import { formatApartmentCode, getAvailablePeriodKeys, getCurrentPeriodKey, getInitialFxRateInput, shiftPeriodKey } from '../../utils/formatters';
 
 const DEMO_PAYMENT_METHODS = ['Банковский перевод', 'Наличные'] as const;
 const API_CURRENCIES: FinanceCurrency[] = ['TRY', 'USD', 'EUR', 'GBP'];
@@ -279,6 +279,7 @@ export function FinancialManagement() {
         const loc = localizeTx(item);
         return (
           item.apartmentId.toLowerCase().includes(q) ||
+          formatApartmentCode(item.apartmentId).toLowerCase().includes(q) ||
           loc.title.toLowerCase().includes(q) ||
           item.title.toLowerCase().includes(q) ||
           item.id.toLowerCase().includes(q)
@@ -292,8 +293,16 @@ export function FinancialManagement() {
       .filter((item) => {
         if (!ledgerSearch.trim()) return true;
         const q = ledgerSearch.toLowerCase();
+        const formattedApt = item.apartmentId
+          ? formatApartmentCode(
+              item.apartmentId,
+              item.block === 'A' || item.block === 'B' ? item.block : null,
+              item.unitNumber
+            ).toLowerCase()
+          : '';
         return (
           (item.apartmentId ?? '').toLowerCase().includes(q) ||
+          formattedApt.includes(q) ||
           item.title.toLowerCase().includes(q) ||
           item.code.toLowerCase().includes(q) ||
           item.periodKey.toLowerCase().includes(q)
@@ -429,10 +438,11 @@ export function FinancialManagement() {
       setPayExchangeRate('');
       setPayCurrency('TRY');
       setPayIdemKey(createFinanceIdempotencyKey());
+      const paidAptMeta = financeApartments.find((a) => a.apartmentId === res.data.apartmentId);
       showToast(
         format(t.management.finances.toasts.paymentSaved, {
           code: res.data.receiptCode,
-          apt: res.data.apartmentId,
+          apt: formatApartmentCode(res.data.apartmentId, paidAptMeta?.block, paidAptMeta?.unitNumber),
         })
       );
       bumpFinanceVersion();
@@ -503,10 +513,11 @@ export function FinancialManagement() {
           return;
         }
 
+        const chargedAptMeta = financeApartments.find((a) => a.apartmentId === res.data.apartmentId);
         showToast(
           format(t.management.finances.toasts.singleChargeSaved, {
             code: res.data.chargeCode,
-            apt: res.data.apartmentId,
+            apt: formatApartmentCode(res.data.apartmentId, chargedAptMeta?.block, chargedAptMeta?.unitNumber),
           })
         );
       } else {
@@ -705,10 +716,11 @@ export function FinancialManagement() {
       }
 
       const aptId = res.data.apartmentId;
+      const aptDisplay = formatApartmentCode(aptId, remindTarget.block, remindTarget.unitNumber);
       setRemindTarget(null);
       setRemindNote('');
       setRemindIdemKey(createFinanceIdempotencyKey());
-      showToast(format(t.management.finances.toasts.reminderRecordedAudit, { apt: aptId }));
+      showToast(format(t.management.finances.toasts.reminderRecordedAudit, { apt: aptDisplay }));
       bumpFinanceVersion();
     } catch {
       setRemindError(t.management.finances.errors.NETWORK_ERROR);
@@ -928,7 +940,13 @@ export function FinancialManagement() {
                           }}
                           className="hover:underline cursor-pointer"
                         >
-                          <bdi dir="ltr">{tx.apartmentId}</bdi>
+                          <bdi dir="ltr">
+                            {formatApartmentCode(
+                              tx.apartmentId,
+                              tx.block === 'A' || tx.block === 'B' ? tx.block : null,
+                              tx.unitNumber
+                            )}
+                          </bdi>
                         </button>
                       ) : (
                         t.common.all
@@ -1037,7 +1055,17 @@ export function FinancialManagement() {
                             <span>{formatDate(tx.date)}</span>
                             <span>·</span>
                             <span className="font-bold text-primary">
-                              {tx.apartmentId ? <bdi dir="ltr">{tx.apartmentId}</bdi> : t.common.all}
+                              {tx.apartmentId ? (
+                                <bdi dir="ltr">
+                                  {formatApartmentCode(
+                                    tx.apartmentId,
+                                    tx.block === 'A' || tx.block === 'B' ? tx.block : null,
+                                    tx.unitNumber
+                                  )}
+                                </bdi>
+                              ) : (
+                                t.common.all
+                              )}
                             </span>
                             <span
                               className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
@@ -1121,7 +1149,11 @@ export function FinancialManagement() {
                     header: t.management.finances.colObject,
                     cellClassName: 'font-bold text-primary tabular-nums',
                     render: (tx) =>
-                      tx.apartmentId === 'Общий' ? t.common.all : <bdi dir="ltr">{tx.apartmentId}</bdi>,
+                      tx.apartmentId === 'Общий' ? (
+                        t.common.all
+                      ) : (
+                        <bdi dir="ltr">{formatApartmentCode(tx.apartmentId)}</bdi>
+                      ),
                   },
                   {
                     key: 'operation',
@@ -1161,7 +1193,11 @@ export function FinancialManagement() {
                           <span>{formatDate(tx.date)}</span>
                           <span>·</span>
                           <span className="font-bold text-primary">
-                            {tx.apartmentId === 'Общий' ? t.common.all : <bdi dir="ltr">{tx.apartmentId}</bdi>}
+                            {tx.apartmentId === 'Общий' ? (
+                              t.common.all
+                            ) : (
+                              <bdi dir="ltr">{formatApartmentCode(tx.apartmentId)}</bdi>
+                            )}
                           </span>
                         </div>
                         <div className="font-semibold text-primary break-words">{txLoc.title}</div>
@@ -1212,7 +1248,17 @@ export function FinancialManagement() {
                   key: 'apartment',
                   header: t.management.finances.colApartment,
                   cellClassName: 'font-bold text-primary tabular-nums',
-                  render: (tx) => <bdi dir="ltr">{tx.apartmentId ?? t.common.all}</bdi>,
+                  render: (tx) => (
+                    <bdi dir="ltr">
+                      {tx.apartmentId
+                        ? formatApartmentCode(
+                            tx.apartmentId,
+                            tx.block === 'A' || tx.block === 'B' ? tx.block : null,
+                            tx.unitNumber
+                          )
+                        : t.common.all}
+                    </bdi>
+                  ),
                 },
                 {
                   key: 'date',
@@ -1302,7 +1348,16 @@ export function FinancialManagement() {
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-bold text-primary tabular-nums">
-                            {t.common.aptShort} <bdi dir="ltr">{tx.apartmentId ?? t.common.all}</bdi>
+                            {t.common.aptShort}{' '}
+                            <bdi dir="ltr">
+                              {tx.apartmentId
+                                ? formatApartmentCode(
+                                    tx.apartmentId,
+                                    tx.block === 'A' || tx.block === 'B' ? tx.block : null,
+                                    tx.unitNumber
+                                  )
+                                : t.common.all}
+                            </bdi>
                           </span>
                           <span className="text-[11px] font-mono text-on-surface-muted">
                             · <bdi dir="ltr">{tx.code}</bdi>
@@ -1372,7 +1427,7 @@ export function FinancialManagement() {
                   key: 'apartment',
                   header: t.management.finances.colApartment,
                   cellClassName: 'font-bold text-primary tabular-nums',
-                  render: (tx) => <bdi dir="ltr">{tx.apartmentId}</bdi>,
+                  render: (tx) => <bdi dir="ltr">{formatApartmentCode(tx.apartmentId)}</bdi>,
                 },
                 {
                   key: 'date',
@@ -1407,7 +1462,7 @@ export function FinancialManagement() {
                     <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-bold text-primary tabular-nums">
-                          {t.common.aptShort} <bdi dir="ltr">{tx.apartmentId}</bdi>
+                          {t.common.aptShort} <bdi dir="ltr">{formatApartmentCode(tx.apartmentId)}</bdi>
                         </span>
                         <span className="text-[11px] font-mono text-on-surface-muted">
                           · <bdi dir="ltr">{tx.id}</bdi>
@@ -1490,7 +1545,7 @@ export function FinancialManagement() {
                 {financeApartments.map((a) => (
                   <option key={a.apartmentId} value={a.apartmentId}>
                     {format(t.management.finances.payAptOption, {
-                      id: a.apartmentId,
+                      id: formatApartmentCode(a.apartmentId, a.block, a.unitNumber),
                       owner: a.ownerName || t.management.apartments.noLinkedOwner,
                       balance: formatMinorMoney(a.balanceKurus, 'TRY'),
                     })}
@@ -1730,7 +1785,8 @@ export function FinancialManagement() {
                         className="text-sm font-bold text-primary hover:underline tabular-nums cursor-pointer text-start break-words max-w-full min-h-[36px] inline-flex items-center"
                       >
                         <span>
-                          {t.common.aptShort} <bdi dir="ltr">{apt.apartmentId}</bdi> ·{' '}
+                          {t.common.aptShort}{' '}
+                          <bdi dir="ltr">{formatApartmentCode(apt.apartmentId, apt.block, apt.unitNumber)}</bdi> ·{' '}
                           {apt.ownerName || t.management.apartments.noLinkedOwner}
                         </span>
                       </button>
@@ -1783,7 +1839,7 @@ export function FinancialManagement() {
                       className="text-sm font-bold text-primary hover:underline tabular-nums cursor-pointer text-start break-words max-w-full min-h-[44px] inline-flex items-center"
                     >
                       <span>
-                        {t.common.aptShort} <bdi dir="ltr">{apt.id}</bdi> · {apt.ownerName}
+                        {t.common.aptShort} <bdi dir="ltr">{formatApartmentCode(apt.id, apt.block)}</bdi> · {apt.ownerName}
                       </span>
                     </button>
                     <div className="text-xs text-on-surface-muted tabular-nums">
@@ -2244,7 +2300,7 @@ export function FinancialManagement() {
                 ? financeApartments.map((a) => (
                     <option key={a.apartmentId} value={a.apartmentId}>
                       {format(t.management.finances.payAptOption, {
-                        id: a.apartmentId,
+                        id: formatApartmentCode(a.apartmentId, a.block, a.unitNumber),
                         owner: a.ownerName || t.management.apartments.noLinkedOwner,
                         balance: formatMinorMoney(a.balanceKurus, 'TRY'),
                       })}
@@ -2253,7 +2309,7 @@ export function FinancialManagement() {
                 : apartments.map((a) => (
                     <option key={a.id} value={a.id}>
                       {format(t.management.finances.payAptOption, {
-                        id: a.id,
+                        id: formatApartmentCode(a.id, a.block),
                         owner: a.ownerName,
                         balance: formatMoney(a.balance),
                       })}
@@ -2454,7 +2510,21 @@ export function FinancialManagement() {
             ? t.management.finances.reversePaymentTitle
             : t.management.finances.reverseExpenseTitle
         }
-        subtitle={correctionTarget ? `${correctionTarget.code}${correctionTarget.apartmentId ? ` · ${correctionTarget.apartmentId}` : ''}` : undefined}
+        subtitle={
+          correctionTarget
+            ? `${correctionTarget.code}${
+                correctionTarget.apartmentId
+                  ? ` · ${formatApartmentCode(
+                      correctionTarget.apartmentId,
+                      correctionTarget.block === 'A' || correctionTarget.block === 'B'
+                        ? correctionTarget.block
+                        : null,
+                      correctionTarget.unitNumber
+                    )}`
+                  : ''
+              }`
+            : undefined
+        }
       >
         {correctionTarget && (
           <form onSubmit={handleConfirmCorrection} className="space-y-4 min-w-0">
@@ -2527,7 +2597,7 @@ export function FinancialManagement() {
         title={t.management.finances.reminderModalTitle}
         subtitle={
           remindTarget
-            ? `${t.common.aptShort} ${remindTarget.apartmentId} · ${formatMinorMoney(remindTarget.balanceKurus, 'TRY')}`
+            ? `${t.common.aptShort} ${formatApartmentCode(remindTarget.apartmentId, remindTarget.block, remindTarget.unitNumber)} · ${formatMinorMoney(remindTarget.balanceKurus, 'TRY')}`
             : undefined
         }
       >

@@ -10,6 +10,7 @@ import {
   Transaction,
 } from '../types/abr1';
 import {
+  formatApartmentCode,
   formatDateTimeForLocale,
   formatMonthYearForLocale,
   formatPluralForLocale,
@@ -126,7 +127,7 @@ export function localizeApartmentRef(aptId: string, lang: LanguageCode): string 
   const t = getDictionary(lang);
   if (aptId === 'Общий') return t.common.all;
   if (aptId === 'Комплекс') return t.common.complexShort;
-  return `${t.common.aptShort} ${aptId}`;
+  return `${t.common.aptShort} ${formatApartmentCode(aptId)}`;
 }
 
 export function localizeTransaction(tx: Transaction, lang: LanguageCode) {
@@ -389,7 +390,7 @@ export function localizeAuditEntry(entry: AuditLogEntry, lang: LanguageCode) {
             'auditActions',
             ev.isAdvance ? 'Регистрация аванса' : 'Регистрация платежа'
           ),
-          target: `${t.common.aptShort} ${ev.apartmentId}`,
+          target: `${t.common.aptShort} ${formatApartmentCode(ev.apartmentId)}`,
           change: interpolate(t.domain.auditChangeTemplates.balanceChange, {
             from: formatTRYForLocale(ev.oldBalance, lang),
             to: formatTRYForLocale(ev.newBalance, lang),
@@ -417,7 +418,7 @@ export function localizeAuditEntry(entry: AuditLogEntry, lang: LanguageCode) {
         return {
           user,
           action: translateDomainKey(lang, 'auditActions', 'Напоминание о долге'),
-          target: `${t.common.aptShort} ${ev.apartmentId}`,
+          target: `${t.common.aptShort} ${formatApartmentCode(ev.apartmentId)}`,
           change: t.domain.auditChangeTemplates.sentOwner,
           timestamp,
         };
@@ -460,7 +461,7 @@ export function localizeAuditEntry(entry: AuditLogEntry, lang: LanguageCode) {
 
   let target = entry.target;
   if (target.startsWith('Кв. ')) {
-    target = `${t.common.aptShort} ${target.slice(4)}`;
+    target = `${t.common.aptShort} ${formatApartmentCode(target.slice(4))}`;
   } else if (target === 'ABR1 Settings') {
     target = t.domain.auditTargets.complexSettings;
   } else {

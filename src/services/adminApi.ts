@@ -1,14 +1,22 @@
 import { apiRequest, type ApiResponse } from './apiClient';
-import type { ApartmentRelationshipType, LanguageCode, SystemRole } from '../types/abr1';
+import type {
+  ApartmentOccupancyStatus,
+  ApartmentRelationshipType,
+  LanguageCode,
+  SystemRole,
+} from '../types/abr1';
 
 export type AdminPersonStatus = 'invited' | 'active' | 'suspended';
 
 export interface AdminPersonApartmentLink {
   relationshipId: string;
   apartmentId: string;
+  block?: 'A' | 'B';
+  unitNumber?: number;
   relationshipType: ApartmentRelationshipType;
   isPrimaryContact: boolean;
   canViewFinances: boolean;
+  isActive?: boolean;
   validFrom: string;
   validTo: string | null;
 }
@@ -22,6 +30,7 @@ export interface AdminPersonRecord {
   status: AdminPersonStatus;
   roles: SystemRole[];
   apartments: AdminPersonApartmentLink[];
+  apartmentHistory?: AdminPersonApartmentLink[];
   createdAt: string;
   updatedAt: string;
 }
@@ -36,8 +45,11 @@ export interface AdminApartmentPersonLink {
   relationshipType: ApartmentRelationshipType;
   isPrimaryContact: boolean;
   canViewFinances: boolean;
+  isActive?: boolean;
   validFrom: string;
   validTo: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface AdminApartmentOption {
@@ -46,7 +58,49 @@ export interface AdminApartmentOption {
   unitNumber: number;
   floor: number | null;
   layout: string | null;
+  occupancyStatus?: ApartmentOccupancyStatus;
+  createdAt?: string;
+  updatedAt?: string;
   people?: AdminApartmentPersonLink[];
+}
+
+export interface AdminApartmentAuditEvent {
+  id: string;
+  actorPersonId: string | null;
+  actorName: string | null;
+  action: string;
+  targetKind: string;
+  targetId: string;
+  metadata: Record<string, unknown>;
+  requestId: string;
+  createdAt: string;
+}
+
+export interface AdminApartmentDetailResponse {
+  apartment: {
+    apartmentId: string;
+    block: 'A' | 'B';
+    unitNumber: number;
+    floor: number | null;
+    layout: string | null;
+    occupancyStatus: ApartmentOccupancyStatus;
+    createdAt: string;
+    updatedAt: string;
+  };
+  activeRelationships: AdminApartmentPersonLink[];
+  historicalRelationships: AdminApartmentPersonLink[];
+  auditHistory: AdminApartmentAuditEvent[];
+  dependencies: {
+    activeRelationshipsCount: number;
+    financeRecordsCount: number;
+    serviceDeskRequestsCount: number;
+  };
+}
+
+export interface AdminApartmentHistoryResponse {
+  apartmentId: string;
+  relationships: AdminApartmentPersonLink[];
+  auditEvents: AdminApartmentAuditEvent[];
 }
 
 export interface AdminComplexSettings {
@@ -91,12 +145,97 @@ export async function listAdminPeople(params?: {
   });
 }
 
-export async function listAdminApartments(): Promise<
-  ApiResponse<{ apartments: AdminApartmentOption[] }>
-> {
-  return apiRequest<{ apartments: AdminApartmentOption[] }>('/api/v1/admin/apartments', {
+export async function listAdminApartments(params?: {
+  block?: 'A' | 'B' | '';
+  occupancyStatus?: ApartmentOccupancyStatus | '';
+  q?: string;
+}): Promise<ApiResponse<{ apartments: AdminApartmentOption[] }>> {
+  const qs = new URLSearchParams();
+  if (params?.block) qs.set('block', params.block);
+  if (params?.occupancyStatus) qs.set('occupancyStatus', params.occupancyStatus);
+  if (params?.q?.trim()) qs.set('q', params.q.trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest<{ apartments: AdminApartmentOption[] }>(`/api/v1/admin/apartments${suffix}`, {
     method: 'GET',
   });
+}
+
+export async function createAdminApartment(payload: {
+  block: 'A' | 'B';
+  unitNumber: number;
+  floor?: number | null;
+  layout?: string | null;
+  occupancyStatus?: ApartmentOccupancyStatus;
+}): Promise<ApiResponse<{ apartment: AdminApartmentOption }>> {
+  return apiRequest<{ apartment: AdminApartmentOption }>('/api/v1/admin/apartments', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getAdminApartmentDetail(
+  apartmentId: string
+): Promise<ApiResponse<AdminApartmentDetailResponse>> {
+  return apiRequest<AdminApartmentDetailResponse>(
+    `/api/v1/admin/apartments/${encodeURIComponent(apartmentId)}`,
+    { method: 'GET' }
+  );
+}
+
+export async function updateAdminApartment(
+  apartmentId: string,
+  payload: {
+    floor?: number | null;
+    layout?: string | null;
+    occupancyStatus?: ApartmentOccupancyStatus;
+  }
+): Promise<ApiResponse<{ apartment: AdminApartmentDetailResponse['apartment'] }>> {
+  return apiRequest<{ apartment: AdminApartmentDetailResponse['apartment'] }>(
+    `/api/v1/admin/apartments/${encodeURIComponent(apartmentId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function updateAdminApartmentOccupancy(
+  apartmentId: string,
+  occupancyStatus: ApartmentOccupancyStatus
+): Promise<ApiResponse<{ apartment: AdminApartmentDetailResponse['apartment'] }>> {
+  return apiRequest<{ apartment: AdminApartmentDetailResponse['apartment'] }>(
+    `/api/v1/admin/apartments/${encodeURIComponent(apartmentId)}/occupancy`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ occupancyStatus }),
+    }
+  );
+}
+
+export async function updateAdminApartmentUnit(
+  apartmentId: string,
+  payload: {
+    block: 'A' | 'B';
+    unitNumber: number;
+    reason?: string;
+  }
+): Promise<ApiResponse<{ apartment: AdminApartmentDetailResponse['apartment'] }>> {
+  return apiRequest<{ apartment: AdminApartmentDetailResponse['apartment'] }>(
+    `/api/v1/admin/apartments/${encodeURIComponent(apartmentId)}/unit`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
+export async function getAdminApartmentHistory(
+  apartmentId: string
+): Promise<ApiResponse<AdminApartmentHistoryResponse>> {
+  return apiRequest<AdminApartmentHistoryResponse>(
+    `/api/v1/admin/apartments/${encodeURIComponent(apartmentId)}/history`,
+    { method: 'GET' }
+  );
 }
 
 export async function createAdminPerson(payload: {
@@ -166,13 +305,21 @@ export async function linkAdminPersonApartment(
     relationshipType: ApartmentRelationshipType;
     isPrimaryContact?: boolean;
     canViewFinances?: boolean;
+    validFrom?: string;
+    validTo?: string | null;
   }
 ): Promise<
   ApiResponse<{
+    relationshipId: string;
     personId: string;
     apartmentId: string;
+    block?: 'A' | 'B';
+    unitNumber?: number;
     relationshipType: ApartmentRelationshipType;
+    isPrimaryContact: boolean;
     canViewFinances: boolean;
+    validFrom: string;
+    validTo: string | null;
   }>
 > {
   return apiRequest(
@@ -184,12 +331,48 @@ export async function linkAdminPersonApartment(
   );
 }
 
+export async function updateAdminPersonApartment(
+  personId: string,
+  relationshipId: string,
+  payload: {
+    relationshipType?: ApartmentRelationshipType;
+    isPrimaryContact?: boolean;
+    canViewFinances?: boolean;
+    validFrom?: string;
+    validTo?: string | null;
+  }
+): Promise<
+  ApiResponse<{
+    relationshipId: string;
+    previousRelationshipId?: string;
+    personId: string;
+    apartmentId: string;
+    block?: 'A' | 'B';
+    unitNumber?: number;
+    relationshipType: ApartmentRelationshipType;
+    isPrimaryContact: boolean;
+    canViewFinances: boolean;
+    validFrom: string;
+    validTo: string | null;
+  }>
+> {
+  return apiRequest(
+    `/api/v1/admin/people/${encodeURIComponent(personId)}/apartments/${encodeURIComponent(relationshipId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
 export async function unlinkAdminPersonApartment(
   personId: string,
-  relationshipId: string
-): Promise<ApiResponse<{ revoked: boolean; relationshipId: string }>> {
-  return apiRequest<{ revoked: boolean; relationshipId: string }>(
-    `/api/v1/admin/people/${encodeURIComponent(personId)}/apartments/${encodeURIComponent(relationshipId)}`,
+  relationshipId: string,
+  validTo?: string
+): Promise<ApiResponse<{ revoked: boolean; relationshipId: string; apartmentId?: string; validTo?: string }>> {
+  const qs = validTo ? `?validTo=${encodeURIComponent(validTo)}` : '';
+  return apiRequest<{ revoked: boolean; relationshipId: string; apartmentId?: string; validTo?: string }>(
+    `/api/v1/admin/people/${encodeURIComponent(personId)}/apartments/${encodeURIComponent(relationshipId)}${qs}`,
     {
       method: 'DELETE',
     }
@@ -199,7 +382,8 @@ export async function unlinkAdminPersonApartment(
 export async function setAdminFinanceAccess(
   apartmentId: string,
   personId: string,
-  canViewFinances: boolean
+  canViewFinances: boolean,
+  relationshipId?: string
 ): Promise<
   ApiResponse<{
     apartmentId: string;
@@ -211,7 +395,9 @@ export async function setAdminFinanceAccess(
     `/api/v1/admin/apartments/${encodeURIComponent(apartmentId)}/people/${encodeURIComponent(personId)}/finance-access`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ canViewFinances }),
+      body: JSON.stringify(
+        relationshipId ? { canViewFinances, relationshipId } : { canViewFinances }
+      ),
     }
   );
 }

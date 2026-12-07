@@ -378,3 +378,30 @@ export function getAvailablePeriodKeys(
   const sorted = Array.from(keys).sort((a, b) => a.localeCompare(b));
   return opts?.order === 'desc' ? sorted.reverse() : sorted;
 }
+
+export function formatApartmentCode(
+  input: string | null | undefined,
+  block?: 'A' | 'B' | null,
+  unitNumber?: number | null
+): string {
+  if (
+    (block === 'A' || block === 'B') &&
+    typeof unitNumber === 'number' &&
+    Number.isInteger(unitNumber) &&
+    unitNumber >= 1
+  ) {
+    return `${block}-${String(unitNumber).padStart(2, '0')}`;
+  }
+  if (!input) return '';
+  const trimmed = input.trim();
+  if (!trimmed) return '';
+  if (trimmed === 'Общий' || trimmed === 'Комплекс') {
+    return trimmed;
+  }
+  const match = /^([ABab])-(\d{1,3})$/.exec(trimmed);
+  if (match) {
+    return `${match[1].toUpperCase()}-${String(Number(match[2])).padStart(2, '0')}`;
+  }
+  return '—';
+}
+

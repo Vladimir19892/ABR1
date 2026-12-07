@@ -332,19 +332,22 @@ export async function handleListRequests(
   if (q) {
     const like = `%${q}%`;
     conditions.push(
-      '(LOWER(r.request_code) LIKE ? OR LOWER(r.title) LIKE ? OR LOWER(r.description) LIKE ? OR LOWER(COALESCE(r.apartment_id, \'\')) LIKE ?)'
+      '(LOWER(r.request_code) LIKE ? OR LOWER(r.title) LIKE ? OR LOWER(r.description) LIKE ? OR LOWER(COALESCE(r.apartment_id, \'\')) LIKE ? OR LOWER(CASE WHEN apt.unit_number IS NOT NULL THEN apt.block || \'-\' || printf(\'%02d\', apt.unit_number) ELSE \'\' END) LIKE ?)'
     );
-    binds.push(like, like, like, like);
+    binds.push(like, like, like, like, like);
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const sql = `SELECT
       r.*,
       author.legal_original_name AS author_name,
-      assignee.legal_original_name AS assigned_name
+      assignee.legal_original_name AS assigned_name,
+      apt.block AS apartment_block,
+      apt.unit_number AS apartment_unit_number
     FROM requests r
     INNER JOIN people author ON author.id = r.author_person_id
     LEFT JOIN people assignee ON assignee.id = r.assigned_person_id
+    LEFT JOIN apartments apt ON apt.id = r.apartment_id
     ${whereClause}
     ORDER BY r.created_at DESC
     LIMIT ?`;

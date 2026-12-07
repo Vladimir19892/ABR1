@@ -1,4 +1,5 @@
 import {
+  ApartmentOccupancyStatus,
   ApartmentRelationshipType,
   ManagementRoute,
   OccupancyStatus,
@@ -580,6 +581,21 @@ export interface TranslationDictionary {
       loadErrorTitle: string;
       emptyFiltered: string;
       noLinkedOwner: string;
+      addBtn: string;
+      occupancyFilterAria: string;
+      allOccupancy: string;
+      createModalTitle: string;
+      blockLabel: string;
+      unitNumberLabel: string;
+      floorLabel: string;
+      layoutLabel: string;
+      occupancyLabel: string;
+      createBtn: string;
+      creatingLabel: string;
+      createdToast: string;
+      errorUnitConflict: string;
+      errorValidation: string;
+      occupancyLabels: Record<ApartmentOccupancyStatus, string>;
     };
     aptDetails: {
       backToList: string;
@@ -598,6 +614,7 @@ export interface TranslationDictionary {
         people: string;
         requests: string;
         docs: string;
+        history: string;
       };
       ownerLabel: string;
       residentLabel: string;
@@ -627,6 +644,49 @@ export interface TranslationDictionary {
       reverseBtn: string;
       financeLoading: string;
       financeLoadError: string;
+      editParamsBtn: string;
+      editUnitBtn: string;
+      editParamsModalTitle: string;
+      editUnitModalTitle: string;
+      editUnitWarning: string;
+      unitDependenciesSummary: string;
+      unitReasonLabel: string;
+      unitReasonPlaceholder: string;
+      paramsSavedToast: string;
+      unitSavedToast: string;
+      occupancySavedToast: string;
+      addPersonBtn: string;
+      editRelBtn: string;
+      endRelBtn: string;
+      personLabel: string;
+      selectPersonPlaceholder: string;
+      validFromLabel: string;
+      validToLabel: string;
+      relModalAddTitle: string;
+      relModalEditTitle: string;
+      relSavedToast: string;
+      relEndedToast: string;
+      relTypeChangeHint: string;
+      ownersSectionTitle: string;
+      occupantsSectionTitle: string;
+      primaryBadge: string;
+      financeBadgeOn: string;
+      financeBadgeOff: string;
+      openHistoryBtn: string;
+      historyRelationshipsTitle: string;
+      historyRelationshipsEmpty: string;
+      historyAuditTitle: string;
+      historyAuditEmpty: string;
+      activePeriodBadge: string;
+      endedPeriodBadge: string;
+      periodRangeLabel: string;
+      presentLabel: string;
+      notFoundTitle: string;
+      notFoundBody: string;
+      floorLabel: string;
+      layoutLabel: string;
+      blockLabel: string;
+      unitNumberLabel: string;
     };
     residents: {
       title: string;
@@ -704,6 +764,16 @@ export interface TranslationDictionary {
       validationApartmentRequired: string;
       attachInitialApartmentLabel: string;
       savingLabel: string;
+      editRelBtn: string;
+      editRelModalTitle: string;
+      validFromLabel: string;
+      validToLabel: string;
+      relSavedToast: string;
+      historyTitle: string;
+      historyEmpty: string;
+      endedLabel: string;
+      sinceLabel: string;
+      periodRange: string;
       statusLabels: Record<'invited' | 'active' | 'suspended', string>;
       systemRoleLabels: Record<SystemRole, string>;
       relationshipLabels: Record<ApartmentRelationshipType, string>;

@@ -18,6 +18,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { getFinanceApartmentDetail } from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
 import type { FinanceApartmentDetailResponse, FinancePaymentMethod } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 
 export function ResidentHome() {
   const {
@@ -50,7 +51,9 @@ export function ResidentHome() {
     localizeAnn,
   } = useTranslation();
 
-  const apt = apartments.find((a) => a.id === activeApartmentId) ?? apartments[0];
+  const demoApt = !authUser
+    ? (apartments.find((a) => a.id === activeApartmentId) ?? apartments[0])
+    : null;
 
   const [financeDetail, setFinanceDetail] = useState<FinanceApartmentDetailResponse | null>(null);
   const [financeLoading, setFinanceLoading] = useState<boolean>(
@@ -102,11 +105,25 @@ export function ResidentHome() {
   }, [loadFinance, financeVersion]);
 
   const primaryApt =
-    authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ?? authUser?.apartments[0];
-  const displayAptId = authUser ? activeApartmentId : apt.id;
-  const displayBlock = primaryApt?.block ?? financeDetail?.apartment.block ?? apt.block;
-  const displayFloor = primaryApt?.floor ?? financeDetail?.apartment.floor ?? apt.floor;
-  const displayLayout = primaryApt?.layout ?? financeDetail?.apartment.layout ?? apt.layout;
+    authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
+    authUser?.apartments[0] ??
+    null;
+  const finApt = financeDetail?.apartment ?? null;
+  const displayAptId =
+    formatApartmentCode(
+      authUser ? (primaryApt?.apartmentId ?? activeApartmentId) : (demoApt?.id ?? 'A-8'),
+      finApt?.block ?? primaryApt?.block ?? demoApt?.block ?? null,
+      finApt?.unitNumber ?? primaryApt?.unitNumber ?? null
+    ) || '—';
+  const displayBlock: 'A' | 'B' | null = authUser
+    ? (finApt?.block ?? primaryApt?.block ?? null)
+    : (demoApt?.block ?? 'A');
+  const displayFloor: number | null = authUser
+    ? (finApt?.floor ?? primaryApt?.floor ?? null)
+    : (demoApt?.floor ?? null);
+  const displayLayout: string | null = authUser
+    ? (finApt?.layout ?? primaryApt?.layout ?? null)
+    : (demoApt?.layout ?? null);
   const showFinanceSections = canViewActiveApartmentFinances && !financeRestricted;
 
   const fallbackTransactions = !authUser
@@ -116,7 +133,7 @@ export function ResidentHome() {
   const visibleAnnouncements = announcements.filter(
     (a) =>
       a.status === 'Опубликовано' &&
-      (a.audience === 'Все жильцы' || a.audience === `Блок ${displayBlock}`)
+      (a.audience === 'Все жильцы' || (displayBlock ? a.audience === `Блок ${displayBlock}` : false))
   );
   const latestAnn = visibleAnnouncements[0];
   const latestAnnLoc = latestAnn ? localizeAnn(latestAnn) : null;
@@ -125,15 +142,22 @@ export function ResidentHome() {
     (r) => r.status !== 'CLOSED' && r.status !== 'CANCELLED'
   );
 
-  const finApt = financeDetail?.apartment ?? null;
-  const balanceTry = authUser ? (finApt ? finApt.balanceKurus / 100 : 0) : apt.balance;
-  const chargedYearTry = authUser ? (finApt ? finApt.chargedYearKurus / 100 : 0) : apt.charged2026;
-  const paidYearTry = authUser ? (finApt ? finApt.paidYearKurus / 100 : 0) : apt.paid2026;
+  const balanceTry = authUser ? (finApt ? finApt.balanceKurus / 100 : 0) : (demoApt?.balance ?? 0);
+  const chargedYearTry = authUser
+    ? (finApt ? finApt.chargedYearKurus / 100 : 0)
+    : (demoApt?.charged2026 ?? 0);
+  const paidYearTry = authUser
+    ? (finApt ? finApt.paidYearKurus / 100 : 0)
+    : (demoApt?.paid2026 ?? 0);
   const monthlyAidatTry = authUser
-    ? finApt
-      ? finApt.defaultAidatKurus / 100
-      : 2400
-    : apt.monthlyAidat;
+    ? (finApt ? finApt.defaultAidatKurus / 100 : null)
+    : (demoApt?.monthlyAidat ?? 2400);
+
+  const nextUnpaidChargeDueDate = authUser
+    ? (financeDetail?.charges
+        .filter((c) => c.status === 'active' && c.remainingTryKurus > 0)
+        .sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0]?.dueDate ?? null)
+    : (demoApt?.nextPaymentDate ?? null);
 
   const hasDebt = balanceTry > 0;
   const hasOverpayment = balanceTry < 0;
@@ -141,7 +165,9 @@ export function ResidentHome() {
     ? finApt?.lastPaymentDate
       ? formatDate(finApt.lastPaymentDate)
       : '—'
-    : formatDate(apt.paidThrough);
+    : demoApt
+    ? formatDate(demoApt.paidThrough)
+    : '—';
 
   const getApiRowTitle = (row: FinanceApartmentDetailResponse['ledger'][number]) => {
     if (row.entryType === 'payment') {
@@ -161,17 +187,19 @@ export function ResidentHome() {
           <h1 className="abr1-page-title font-bold text-primary break-words">
             {format(t.home.aptHeader, {
               apt: displayAptId,
-              name: authUser?.legalOriginalName ?? apt.ownerName,
+              name: authUser?.legalOriginalName ?? demoApt?.ownerName ?? '',
             })}
           </h1>
           <p className="text-xs sm:text-sm text-on-surface-muted mt-0.5 tabular-nums break-words">
             {format(t.home.aptMeta, {
-              block: displayBlock,
-              floor: formatNumber(displayFloor),
-              layout: displayLayout,
+              block: displayBlock ?? '—',
+              floor: displayFloor !== null && displayFloor !== undefined ? formatNumber(displayFloor) : '—',
+              layout: displayLayout || '—',
               occupancy: primaryApt
                 ? t.management.residents.relationshipLabels[primaryApt.relationshipType]
-                : tDomain('occupancy', apt.occupancy),
+                : demoApt
+                ? tDomain('occupancy', demoApt.occupancy)
+                : '—',
             })}
           </p>
         </div>
@@ -253,13 +281,14 @@ export function ResidentHome() {
                 <div>
                   <div className="text-white/65">{t.home.nextPayment}</div>
                   <div className="font-semibold text-white mt-0.5 tabular-nums">
-                    {formatDate(apt.nextPaymentDate)}
+                    {nextUnpaidChargeDueDate ? formatDate(nextUnpaidChargeDueDate) : '—'}
                   </div>
                 </div>
                 <div className="col-span-2 sm:col-span-1">
                   <div className="text-white/65">{t.home.aidatRate}</div>
                   <div className="font-semibold text-white mt-0.5 tabular-nums">
-                    <bdi dir="ltr">{formatMoney(monthlyAidatTry)}</bdi> {t.common.perMonth}
+                    <bdi dir="ltr">{monthlyAidatTry !== null ? formatMoney(monthlyAidatTry) : '—'}</bdi>{' '}
+                    {t.common.perMonth}
                   </div>
                 </div>
               </div>

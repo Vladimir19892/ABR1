@@ -4,6 +4,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { getFinanceApartmentDetail } from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
 import type { FinanceApartmentDetailResponse, FinancePaymentMethod, TransactionKind } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 
 export function MyPayments() {
   const {
@@ -31,7 +32,9 @@ export function MyPayments() {
     localizeTx,
   } = useTranslation();
 
-  const apt = apartments.find((a) => a.id === activeApartmentId) ?? apartments[0];
+  const demoApt = !authUser
+    ? (apartments.find((a) => a.id === activeApartmentId) ?? apartments[0])
+    : null;
 
   const [detail, setDetail] = useState<FinanceApartmentDetailResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(Boolean(authUser && canViewActiveApartmentFinances));
@@ -159,16 +162,31 @@ export function MyPayments() {
     );
   }
 
-  const displayAptId = authUser ? activeApartmentId : apt.id;
+  const activeAptRel =
+    authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
+    authUser?.apartments[0] ??
+    null;
   const finApt = detail?.apartment ?? null;
-  const balanceTry = authUser ? (finApt ? finApt.balanceKurus / 100 : 0) : apt.balance;
-  const chargedYearTry = authUser ? (finApt ? finApt.chargedYearKurus / 100 : 0) : apt.charged2026;
-  const paidYearTry = authUser ? (finApt ? finApt.paidYearKurus / 100 : 0) : apt.paid2026;
+  const displayAptId =
+    formatApartmentCode(
+      authUser ? (activeAptRel?.apartmentId ?? activeApartmentId) : (demoApt?.id ?? 'A-8'),
+      finApt?.block ?? activeAptRel?.block ?? demoApt?.block ?? null,
+      finApt?.unitNumber ?? activeAptRel?.unitNumber ?? null
+    ) || '—';
+  const balanceTry = authUser ? (finApt ? finApt.balanceKurus / 100 : 0) : (demoApt?.balance ?? 0);
+  const chargedYearTry = authUser
+    ? (finApt ? finApt.chargedYearKurus / 100 : 0)
+    : (demoApt?.charged2026 ?? 0);
+  const paidYearTry = authUser
+    ? (finApt ? finApt.paidYearKurus / 100 : 0)
+    : (demoApt?.paid2026 ?? 0);
   const paidThroughDate = authUser
     ? finApt?.lastPaymentDate
       ? formatDate(finApt.lastPaymentDate)
       : '—'
-    : formatDate(apt.paidThrough);
+    : demoApt
+    ? formatDate(demoApt.paidThrough)
+    : '—';
 
   const yearFormatted = formatNumber(2026, { useGrouping: false });
 

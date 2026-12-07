@@ -15,7 +15,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { getFinanceLedger, getFinanceSummary } from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
 import type { FinanceLedgerItem, FinancePaymentMethod, FinanceSummaryResponse } from '../../types/abr1';
-import { getCurrentPeriodKey, getTodayFormatted } from '../../utils/formatters';
+import { formatApartmentCode, getCurrentPeriodKey, getTodayFormatted } from '../../utils/formatters';
 import { AdaptiveDataView } from '../common/AdaptiveDataView';
 
 const FALLBACK_CHART = [
@@ -498,7 +498,8 @@ export function ManagementOverview() {
                       className="w-full p-2.5 rounded-xl bg-danger-surface/60 hover:bg-danger-surface text-xs flex flex-wrap items-center justify-between gap-2 text-start cursor-pointer min-w-0"
                     >
                       <span className="font-semibold text-primary tabular-nums min-w-0 break-words">
-                        {t.common.aptShort} <bdi dir="ltr">{d.apartmentId}</bdi> ·{' '}
+                        {t.common.aptShort}{' '}
+                        <bdi dir="ltr">{formatApartmentCode(d.apartmentId, d.block, d.unitNumber)}</bdi> ·{' '}
                         {d.ownerName || t.management.apartments.noLinkedOwner}
                       </span>
                       <span className="font-bold text-danger tabular-nums shrink-0">
@@ -519,7 +520,7 @@ export function ManagementOverview() {
                     className="w-full p-2.5 rounded-xl bg-danger-surface/60 hover:bg-danger-surface text-xs flex flex-wrap items-center justify-between gap-2 text-start cursor-pointer min-w-0"
                   >
                     <span className="font-semibold text-primary tabular-nums min-w-0 break-words">
-                      {t.common.aptShort} <bdi dir="ltr">{d.id}</bdi> · {d.ownerName}
+                      {t.common.aptShort} <bdi dir="ltr">{formatApartmentCode(d.id, d.block)}</bdi> · {d.ownerName}
                     </span>
                     <span className="font-bold text-danger tabular-nums shrink-0">
                       <bdi dir="ltr">{formatMoney(d.balance)}</bdi>
@@ -575,7 +576,17 @@ export function ManagementOverview() {
                     key: 'apt',
                     header: t.management.overview.colApt,
                     cellClassName: 'font-bold text-primary tabular-nums',
-                    render: (tx) => <bdi dir="ltr">{tx.apartmentId ?? t.common.all}</bdi>,
+                    render: (tx) => (
+                      <bdi dir="ltr">
+                        {tx.apartmentId
+                          ? formatApartmentCode(
+                              tx.apartmentId,
+                              tx.block === 'A' || tx.block === 'B' ? tx.block : null,
+                              tx.unitNumber
+                            )
+                          : t.common.all}
+                      </bdi>
+                    ),
                   },
                   {
                     key: 'date',
@@ -622,7 +633,16 @@ export function ManagementOverview() {
                     <div className="flex items-start justify-between gap-3 text-xs min-w-0">
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="font-bold text-primary tabular-nums">
-                          {t.common.aptShort} <bdi dir="ltr">{tx.apartmentId ?? t.common.all}</bdi>
+                          {t.common.aptShort}{' '}
+                          <bdi dir="ltr">
+                            {tx.apartmentId
+                              ? formatApartmentCode(
+                                  tx.apartmentId,
+                                  tx.block === 'A' || tx.block === 'B' ? tx.block : null,
+                                  tx.unitNumber
+                                )
+                              : t.common.all}
+                          </bdi>
                         </div>
                         <div className="text-[11px] text-on-surface-muted tabular-nums">
                           {formatDate(tx.date)} · {methodLabel}
@@ -659,7 +679,7 @@ export function ManagementOverview() {
                     key: 'apt',
                     header: t.management.overview.colApt,
                     cellClassName: 'font-bold text-primary tabular-nums',
-                    render: (tx) => <bdi dir="ltr">{tx.apartmentId}</bdi>,
+                    render: (tx) => <bdi dir="ltr">{formatApartmentCode(tx.apartmentId)}</bdi>,
                   },
                   {
                     key: 'date',
@@ -687,7 +707,7 @@ export function ManagementOverview() {
                     <div className="flex items-start justify-between gap-3 text-xs min-w-0">
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="font-bold text-primary tabular-nums">
-                          {t.common.aptShort} <bdi dir="ltr">{tx.apartmentId}</bdi>
+                          {t.common.aptShort} <bdi dir="ltr">{formatApartmentCode(tx.apartmentId)}</bdi>
                         </div>
                         <div className="text-[11px] text-on-surface-muted tabular-nums">
                           {formatDate(tx.date)} · {txLoc.method}
@@ -739,7 +759,10 @@ export function ManagementOverview() {
                         <bdi dir="ltr">{req.requestCode}</bdi> ·{' '}
                         {req.apartmentId ? (
                           <>
-                            {t.common.aptShort} <bdi dir="ltr">{req.apartmentId}</bdi>
+                            {t.common.aptShort}{' '}
+                            <bdi dir="ltr">
+                              {formatApartmentCode(req.apartmentId, req.apartmentBlock, req.apartmentUnitNumber)}
+                            </bdi>
                           </>
                         ) : (
                           t.serviceDesk.locations[req.locationArea]

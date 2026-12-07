@@ -57,6 +57,7 @@ export interface AuthApartmentLink {
   layout: string | null;
   relationshipType: ApartmentRelationshipType;
   isPrimary: boolean;
+  isPrimaryContact?: boolean;
   canViewFinances: boolean;
 }
 
@@ -73,6 +74,17 @@ export interface AuthUser {
 export type LanguageCode = 'ru' | 'tr' | 'en' | 'uk' | 'fa' | 'bs';
 
 export type OccupancyStatus = 'Проживает собственник' | 'Сдана в аренду' | 'Свободна';
+
+export const APARTMENT_OCCUPANCY_STATUSES = [
+  'unknown',
+  'vacant',
+  'owner_occupied',
+  'rented',
+  'temporarily_unoccupied',
+  'under_renovation',
+] as const;
+
+export type ApartmentOccupancyStatus = (typeof APARTMENT_OCCUPANCY_STATUSES)[number];
 
 export interface Apartment {
   id: string; // e.g. 'A-8'
@@ -334,6 +346,8 @@ export interface ServiceDeskRequestItem {
   authorPersonId: string;
   authorName: string | null;
   apartmentId: string | null;
+  apartmentBlock?: 'A' | 'B' | null;
+  apartmentUnitNumber?: number | null;
   scopeType: 'apartment' | 'common_area';
   block: 'A' | 'B' | 'COMMON' | null;
   locationArea: ServiceDeskLocationArea;
@@ -452,6 +466,7 @@ export interface FinanceApartmentSummaryItem {
   unitNumber: number;
   floor: number | null;
   layout: string | null;
+  occupancyStatus?: ApartmentOccupancyStatus;
   ownerName: string | null;
   occupantName: string | null;
   defaultAidatKurus: number;
@@ -498,6 +513,7 @@ export interface FinanceSummaryResponse {
 export interface FinancePaymentInstructionsResponse {
   apartmentId: string;
   block: 'A' | 'B';
+  unitNumber?: number;
   complexName: string;
   bankRecipient: string;
   bankName: string;
@@ -583,6 +599,7 @@ export interface FinanceApartmentDetailResponse {
     unitNumber: number;
     floor: number | null;
     layout: string | null;
+    occupancyStatus?: ApartmentOccupancyStatus;
     version: number;
     defaultAidatKurus: number;
     chargedTotalKurus: number;
@@ -609,6 +626,7 @@ export interface FinanceLedgerItem {
   chargeKind: FinanceChargeKind | null;
   apartmentId: string | null;
   block: 'A' | 'B' | 'COMPLEX';
+  unitNumber?: number | null;
   date: string;
   periodKey: string;
   categoryCode: string;
@@ -654,6 +672,7 @@ export type FinanceTransactionDetailResponse =
       code: string;
       apartmentId: string;
       block: 'A' | 'B';
+      unitNumber?: number;
       chargeKind: FinanceChargeKind;
       date: string;
       periodKey: string;
@@ -677,6 +696,7 @@ export type FinanceTransactionDetailResponse =
       code: string;
       apartmentId: string;
       block: 'A' | 'B';
+      unitNumber?: number;
       method: FinancePaymentMethod;
       date: string;
       periodKey: string;

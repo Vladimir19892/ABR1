@@ -4,6 +4,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { getFinanceApartmentDetail } from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
 import type { FinanceApartmentDetailResponse, FinancePaymentMethod } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 
 export function MonthlyCharges() {
   const {
@@ -165,6 +166,17 @@ export function MonthlyCharges() {
     return row.title;
   };
 
+  const activeAptRel =
+    authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
+    authUser?.apartments[0] ??
+    null;
+  const displayAptCode =
+    formatApartmentCode(
+      activeAptRel?.apartmentId ?? activeApartmentId,
+      detail?.apartment.block ?? activeAptRel?.block ?? null,
+      detail?.apartment.unitNumber ?? activeAptRel?.unitNumber ?? null
+    ) || '—';
+
   return (
     <div className="space-y-5 min-w-0">
       <div className="flex items-center justify-between gap-3 min-w-0">
@@ -178,7 +190,7 @@ export function MonthlyCharges() {
             {t.monthlyCharges.backToPayments}
           </button>
           <h1 className="abr1-page-title font-bold text-primary break-words">
-            {format(t.monthlyCharges.title, { apt: activeApartmentId })}
+            {format(t.monthlyCharges.title, { apt: displayAptCode })}
           </h1>
         </div>
       </div>

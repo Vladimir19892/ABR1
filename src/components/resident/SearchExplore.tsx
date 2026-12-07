@@ -13,10 +13,12 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { getFinanceApartmentDetail } from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
 import type { FinanceApartmentLedgerRow } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 
 export function SearchExplore() {
   const {
     authUser,
+    apartments,
     transactions,
     serviceDeskRequests,
     announcements,
@@ -147,14 +149,29 @@ export function SearchExplore() {
     [serviceDeskRequests, periodFilter]
   );
 
-  const activeBlockAudience = activeApartmentId.startsWith('B-') ? 'Блок B' : 'Блок A';
+  const activeAptLink =
+    authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
+    authUser?.apartments[0] ??
+    null;
+  const demoApt = !authUser
+    ? (apartments.find((a) => a.id === activeApartmentId) ?? apartments[0])
+    : null;
+  const displayAptCode =
+    formatApartmentCode(
+      activeAptLink?.apartmentId ?? (authUser ? activeApartmentId : demoApt?.id),
+      activeAptLink?.block ?? demoApt?.block ?? null,
+      activeAptLink?.unitNumber ?? null
+    ) || '—';
+  const activeBlock = authUser ? (activeAptLink?.block ?? null) : (demoApt?.block ?? 'A');
+  const activeBlockAudience =
+    activeBlock === 'B' ? 'Блок B' : activeBlock === 'A' ? 'Блок A' : null;
 
   const visibleAnns = useMemo(
     () =>
       announcements.filter(
         (a) =>
           a.status === 'Опубликовано' &&
-          (a.audience === 'Все жильцы' || a.audience === activeBlockAudience)
+          (a.audience === 'Все жильцы' || (activeBlockAudience !== null && a.audience === activeBlockAudience))
       ),
     [announcements, activeBlockAudience]
   );
@@ -165,7 +182,7 @@ export function SearchExplore() {
         (d) =>
           d.visibility === 'Все жильцы' ||
           d.visibility === 'Собственники' ||
-          d.visibility === activeBlockAudience
+          (activeBlockAudience !== null && d.visibility === activeBlockAudience)
       ),
     [documents, activeBlockAudience]
   );
@@ -264,7 +281,7 @@ export function SearchExplore() {
     <div className="space-y-5 min-w-0">
       <div className="min-w-0">
         <h1 className="abr1-page-title font-bold text-primary break-words">
-          {format(t.search.title, { apt: activeApartmentId })}
+          {format(t.search.title, { apt: displayAptCode })}
         </h1>
         <p className="text-xs text-on-surface-muted mt-0.5">{t.search.subtitle}</p>
       </div>

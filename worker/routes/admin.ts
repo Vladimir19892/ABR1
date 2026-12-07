@@ -7,9 +7,11 @@ import {
 } from '../security/crypto';
 import { requireAnyRole, requireAuth } from '../security/rbac';
 import { isSameOriginAllowed, revokeAllPersonSessions } from '../security/session';
-import { writeAuditLog } from '../services/audit';
+import { prepareAuditLogStatement, writeAuditLog } from '../services/audit';
 import {
+  APARTMENT_OCCUPANCY_STATUSES,
   SYSTEM_ROLES,
+  type ApartmentOccupancyStatus,
   type ApartmentRelationshipType,
   type Env,
   type RequestContext,
@@ -25,6 +27,77 @@ const VALID_RELATIONSHIPS = new Set<ApartmentRelationshipType>([
   'family_member',
   'authorized_representative',
 ]);
+const VALID_OCCUPANCY_STATUSES = new Set<string>(APARTMENT_OCCUPANCY_STATUSES);
+
+function formatApartmentCode(block: string, unitNumber: number): string {
+  return `${block}-${String(unitNumber).padStart(2, '0')}`;
+}
+
+function normalizeIsoTimestamp(raw: unknown, fieldName: string): string {
+  if (typeof raw !== 'string' || !raw.trim()) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', `${fieldName} must be a non-empty ISO date string.`);
+  }
+  const trimmed = raw.trim();
+  const normalizedInput = /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T00:00:00.000Z` : trimmed;
+  const parsed = new Date(normalizedInput);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', `${fieldName} is not a valid ISO date.`);
+  }
+  return parsed.toISOString();
+}
+
+function periodsOverlap(
+  startA: string,
+  endA: string | null,
+  startB: string,
+  endB: string | null
+): boolean {
+  return (endA === null || startB < endA) && (endB === null || startA < endB);
+}
+
+function parseBlockInput(raw: unknown): 'A' | 'B' {
+  if (raw !== 'A' && raw !== 'B') {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', "block must be 'A' or 'B'.");
+  }
+  return raw;
+}
+
+function parseUnitNumberInput(raw: unknown): number {
+  const num = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() ? Number(raw) : Number.NaN;
+  if (!Number.isInteger(num) || num < 1 || num > 999) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'unitNumber must be an integer between 1 and 999.');
+  }
+  return num;
+}
+
+function parseFloorInput(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  if (!Number.isInteger(num) || num < -5 || num > 100) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'floor must be an integer between -5 and 100.');
+  }
+  return num;
+}
+
+function parseLayoutInput(raw: unknown): string | null {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'layout must be a string.');
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 40) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'layout cannot exceed 40 characters.');
+  }
+  return trimmed;
+}
+
+function parseOccupancyInput(raw: unknown): ApartmentOccupancyStatus {
+  if (typeof raw !== 'string' || !VALID_OCCUPANCY_STATUSES.has(raw)) {
+    throw new ApiHttpError(400, 'INVALID_OCCUPANCY_STATUS', 'Unsupported occupancyStatus.');
+  }
+  return raw as ApartmentOccupancyStatus;
+}
 
 function assertMethod(request: Request, allowed: string[]): void {
   if (!allowed.includes(request.method)) {
@@ -84,18 +157,26 @@ export async function handleAdminListPeople(
       'SELECT person_id, role FROM person_roles WHERE is_active = 1 AND revoked_at IS NULL'
     ).all<{ person_id: string; role: SystemRole }>(),
     env.DB.prepare(
-      `SELECT id, person_id, apartment_id, relationship_type, is_primary_contact, can_view_finances, valid_from, valid_to
-       FROM person_apartments
-       WHERE is_active = 1`
+      `SELECT pa.id, pa.person_id, pa.apartment_id, a.block, a.unit_number,
+              pa.relationship_type, pa.is_primary_contact, pa.can_view_finances,
+              pa.is_active, pa.valid_from, pa.valid_to, pa.created_at, pa.updated_at
+       FROM person_apartments pa
+       INNER JOIN apartments a ON a.id = pa.apartment_id
+       ORDER BY pa.is_active DESC, COALESCE(pa.valid_to, pa.updated_at) DESC, pa.valid_from DESC`
     ).all<{
       id: string;
       person_id: string;
       apartment_id: string;
+      block: 'A' | 'B';
+      unit_number: number;
       relationship_type: ApartmentRelationshipType;
       is_primary_contact: number;
       can_view_finances: number;
+      is_active: number;
       valid_from: string;
       valid_to: string | null;
+      created_at: string;
+      updated_at: string;
     }>(),
   ]);
 
@@ -106,30 +187,49 @@ export async function handleAdminListPeople(
     rolesByPerson.set(row.person_id, arr);
   }
 
-  const aptsByPerson = new Map<
-    string,
-    Array<{
-      relationshipId: string;
-      apartmentId: string;
-      relationshipType: ApartmentRelationshipType;
-      isPrimaryContact: boolean;
-      canViewFinances: boolean;
-      validFrom: string;
-      validTo: string | null;
-    }>
-  >();
+  interface PersonAptDto {
+    relationshipId: string;
+    apartmentId: string;
+    block: 'A' | 'B';
+    unitNumber: number;
+    relationshipType: ApartmentRelationshipType;
+    isPrimaryContact: boolean;
+    canViewFinances: boolean;
+    isActive: boolean;
+    validFrom: string;
+    validTo: string | null;
+  }
+
+  const nowIso = new Date().toISOString();
+  const activeAptsByPerson = new Map<string, PersonAptDto[]>();
+  const historyAptsByPerson = new Map<string, PersonAptDto[]>();
+
   for (const row of aptsRes.results ?? []) {
-    const arr = aptsByPerson.get(row.person_id) ?? [];
-    arr.push({
+    const dto: PersonAptDto = {
       relationshipId: row.id,
       apartmentId: row.apartment_id,
+      block: row.block,
+      unitNumber: Number(row.unit_number),
       relationshipType: row.relationship_type,
       isPrimaryContact: row.is_primary_contact === 1,
       canViewFinances: row.can_view_finances === 1,
+      isActive: row.is_active === 1,
       validFrom: row.valid_from,
       validTo: row.valid_to,
-    });
-    aptsByPerson.set(row.person_id, arr);
+    };
+
+    const isCurrentlyActive =
+      row.is_active === 1 && row.valid_from <= nowIso && (!row.valid_to || row.valid_to > nowIso);
+
+    if (isCurrentlyActive) {
+      const arr = activeAptsByPerson.get(row.person_id) ?? [];
+      arr.push(dto);
+      activeAptsByPerson.set(row.person_id, arr);
+    } else if (row.is_active === 0 || (row.valid_to !== null && row.valid_to <= nowIso)) {
+      const arr = historyAptsByPerson.get(row.person_id) ?? [];
+      arr.push(dto);
+      historyAptsByPerson.set(row.person_id, arr);
+    }
   }
 
   const items = (peopleRes.results ?? [])
@@ -141,7 +241,8 @@ export async function handleAdminListPeople(
       preferredLanguage: p.preferred_language,
       status: p.status,
       roles: rolesByPerson.get(p.id) ?? [],
-      apartments: aptsByPerson.get(p.id) ?? [],
+      apartments: activeAptsByPerson.get(p.id) ?? [],
+      apartmentHistory: historyAptsByPerson.get(p.id) ?? [],
       createdAt: p.created_at,
       updatedAt: p.updated_at,
     }))
@@ -153,7 +254,14 @@ export async function handleAdminListPeople(
           item.legalOriginalName,
           item.email ?? '',
           item.phone ?? '',
-          ...item.apartments.map((a) => a.apartmentId),
+          ...item.apartments.flatMap((a) => [
+            a.apartmentId,
+            formatApartmentCode(a.block, a.unitNumber),
+          ]),
+          ...item.apartmentHistory.flatMap((a) => [
+            a.apartmentId,
+            formatApartmentCode(a.block, a.unitNumber),
+          ]),
         ]
           .join(' ')
           .toLowerCase();
@@ -251,10 +359,21 @@ export async function handleAdminCreatePerson(
   }
 
   if (Array.isArray(body.apartments)) {
+    const seenPairs = new Set<string>();
     for (const aptLink of body.apartments) {
       if (!aptLink.apartmentId || !VALID_RELATIONSHIPS.has(aptLink.relationshipType)) {
         throw new ApiHttpError(400, 'INVALID_APARTMENT_LINK', 'Invalid apartment relationship input.');
       }
+      const pairKey = `${aptLink.apartmentId}::${aptLink.relationshipType}`;
+      if (seenPairs.has(pairKey)) {
+        throw new ApiHttpError(
+          409,
+          'ACTIVE_RELATIONSHIP_EXISTS',
+          `Duplicate active ${aptLink.relationshipType} link for apartment ${aptLink.apartmentId}.`
+        );
+      }
+      seenPairs.add(pairKey);
+
       const aptExists = await env.DB.prepare('SELECT id FROM apartments WHERE id = ? LIMIT 1')
         .bind(aptLink.apartmentId)
         .first<{ id: string }>();
@@ -262,6 +381,7 @@ export async function handleAdminCreatePerson(
         throw new ApiHttpError(404, 'APARTMENT_NOT_FOUND', `Apartment ${aptLink.apartmentId} not found.`);
       }
 
+      const relId = crypto.randomUUID();
       // Safe default: canViewFinances is strictly false (0) unless explicitly set to true by MANAGER
       const canViewFinances = aptLink.canViewFinances === true ? 1 : 0;
       statements.push(
@@ -272,7 +392,7 @@ export async function handleAdminCreatePerson(
              is_active, valid_from, created_at, updated_at
            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
         ).bind(
-          crypto.randomUUID(),
+          relId,
           personId,
           aptLink.apartmentId,
           aptLink.relationshipType,
@@ -283,20 +403,41 @@ export async function handleAdminCreatePerson(
           nowIso,
           nowIso,
           nowIso
-        )
+        ),
+        prepareAuditLogStatement(env, {
+          actorPersonId: manager.personId,
+          action: 'admin.apartment_relationship.created',
+          targetKind: 'person_apartment',
+          targetId: relId,
+          metadata: {
+            personId,
+            apartmentId: aptLink.apartmentId,
+            relationshipType: aptLink.relationshipType,
+            isPrimaryContact: Boolean(aptLink.isPrimaryContact),
+            canViewFinances: canViewFinances === 1,
+            validFrom: nowIso,
+            validTo: null,
+          },
+          requestId: ctx.requestId,
+          createdAt: nowIso,
+        })
       );
     }
   }
 
+  statements.push(
+    prepareAuditLogStatement(env, {
+      actorPersonId: manager.personId,
+      action: 'admin.person.created',
+      targetKind: 'person',
+      targetId: personId,
+      metadata: { roles, apartmentCount: body.apartments?.length ?? 0 },
+      requestId: ctx.requestId,
+      createdAt: nowIso,
+    })
+  );
+
   await env.DB.batch(statements);
-  await writeAuditLog(env, {
-    actorPersonId: manager.personId,
-    action: 'admin.person.created',
-    targetKind: 'person',
-    targetId: personId,
-    metadata: { roles, apartmentCount: body.apartments?.length ?? 0 },
-    requestId: ctx.requestId,
-  });
 
   return jsonSuccess(
     {
@@ -436,6 +577,8 @@ export async function handleAdminUpsertApartmentLink(
     relationshipType?: ApartmentRelationshipType;
     isPrimaryContact?: boolean;
     canViewFinances?: boolean;
+    validFrom?: string;
+    validTo?: string | null;
   }>(request);
 
   const apartmentId = (body.apartmentId || '').trim();
@@ -447,66 +590,421 @@ export async function handleAdminUpsertApartmentLink(
 
   const [personRow, aptRow] = await Promise.all([
     env.DB.prepare('SELECT id FROM people WHERE id = ? LIMIT 1').bind(targetPersonId).first<{ id: string }>(),
-    env.DB.prepare('SELECT id FROM apartments WHERE id = ? LIMIT 1').bind(apartmentId).first<{ id: string }>(),
+    env.DB.prepare('SELECT id, block, unit_number FROM apartments WHERE id = ? LIMIT 1')
+      .bind(apartmentId)
+      .first<{ id: string; block: 'A' | 'B'; unit_number: number }>(),
   ]);
 
   if (!personRow) throw new ApiHttpError(404, 'PERSON_NOT_FOUND', 'Person not found.');
   if (!aptRow) throw new ApiHttpError(404, 'APARTMENT_NOT_FOUND', 'Apartment not found.');
 
+  const nowIso = new Date().toISOString();
+  const validFromIso = body.validFrom ? normalizeIsoTimestamp(body.validFrom, 'validFrom') : nowIso;
+  const validToIso =
+    body.validTo !== undefined && body.validTo !== null && body.validTo !== ''
+      ? normalizeIsoTimestamp(body.validTo, 'validTo')
+      : null;
+
+  if (validToIso !== null && validToIso < validFromIso) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'validTo cannot be earlier than validFrom.');
+  }
+
+  const existingSameType = await env.DB.prepare(
+    `SELECT id, is_active, valid_from, valid_to
+     FROM person_apartments
+     WHERE person_id = ? AND apartment_id = ? AND relationship_type = ?`
+  )
+    .bind(targetPersonId, apartmentId, relationshipType)
+    .all<{
+      id: string;
+      is_active: number;
+      valid_from: string;
+      valid_to: string | null;
+    }>();
+
+  for (const row of existingSameType.results ?? []) {
+    if (row.is_active === 1) {
+      throw new ApiHttpError(
+        409,
+        'ACTIVE_RELATIONSHIP_EXISTS',
+        'An active relationship of this type already exists for this person and apartment.'
+      );
+    }
+    if (periodsOverlap(validFromIso, validToIso, row.valid_from, row.valid_to)) {
+      throw new ApiHttpError(
+        409,
+        'RELATIONSHIP_PERIOD_OVERLAP',
+        'The specified relationship period overlaps with an existing historical period.'
+      );
+    }
+  }
+
   // Default strictly to 0 (false) unless explicitly authorized true
   const canViewFinances = body.canViewFinances === true ? 1 : 0;
-  const nowIso = new Date().toISOString();
+  const isPrimaryContact = body.isPrimaryContact === true ? 1 : 0;
   const relId = crypto.randomUUID();
 
-  await env.DB.prepare(
-    `INSERT INTO person_apartments (
-       id, person_id, apartment_id, relationship_type, is_primary_contact,
-       can_view_finances, finance_access_granted_by, finance_access_granted_at,
-       is_active, valid_from, valid_to, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL, ?, ?)
-     ON CONFLICT(person_id, apartment_id, relationship_type) DO UPDATE SET
-       is_primary_contact = excluded.is_primary_contact,
-       can_view_finances = excluded.can_view_finances,
-       finance_access_granted_by = excluded.finance_access_granted_by,
-       finance_access_granted_at = excluded.finance_access_granted_at,
-       is_active = 1,
-       valid_to = NULL,
-       updated_at = excluded.updated_at`
-  )
-    .bind(
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO person_apartments (
+         id, person_id, apartment_id, relationship_type, is_primary_contact,
+         can_view_finances, finance_access_granted_by, finance_access_granted_at,
+         is_active, valid_from, valid_to, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
+    ).bind(
       relId,
       targetPersonId,
       apartmentId,
       relationshipType,
-      body.isPrimaryContact ? 1 : 0,
+      isPrimaryContact,
       canViewFinances,
       canViewFinances === 1 ? manager.personId : null,
       canViewFinances === 1 ? nowIso : null,
-      nowIso,
+      validFromIso,
+      validToIso,
       nowIso,
       nowIso
-    )
-    .run();
-
-  await writeAuditLog(env, {
-    actorPersonId: manager.personId,
-    action: 'admin.apartment_relationship.upserted',
-    targetKind: 'apartment',
-    targetId: apartmentId,
-    metadata: {
-      personId: targetPersonId,
-      relationshipType,
-      canViewFinances: canViewFinances === 1,
-    },
-    requestId: ctx.requestId,
-  });
+    ),
+    prepareAuditLogStatement(env, {
+      actorPersonId: manager.personId,
+      action: 'admin.apartment_relationship.created',
+      targetKind: 'apartment',
+      targetId: apartmentId,
+      metadata: {
+        relationshipId: relId,
+        apartmentId,
+        personId: targetPersonId,
+        relationshipType,
+        isPrimaryContact: isPrimaryContact === 1,
+        canViewFinances: canViewFinances === 1,
+        validFrom: validFromIso,
+        validTo: validToIso,
+      },
+      requestId: ctx.requestId,
+      createdAt: nowIso,
+    }),
+  ]);
 
   return jsonSuccess(
     {
+      relationshipId: relId,
       personId: targetPersonId,
       apartmentId,
+      block: aptRow.block,
+      unitNumber: Number(aptRow.unit_number),
       relationshipType,
+      isPrimaryContact: isPrimaryContact === 1,
       canViewFinances: canViewFinances === 1,
+      validFrom: validFromIso,
+      validTo: validToIso,
+    },
+    env,
+    ctx,
+    200
+  );
+}
+
+export async function handleAdminUpdateApartmentLink(
+  request: Request,
+  env: Env,
+  ctx: RequestContext,
+  targetPersonId: string,
+  relationshipId: string
+): Promise<Response> {
+  assertMethod(request, ['PATCH']);
+  if (!isSameOriginAllowed(request, env)) {
+    throw new ApiHttpError(403, 'ORIGIN_NOT_ALLOWED', 'Cross-origin request denied.');
+  }
+  const manager = await requireManager(request, env, ctx);
+
+  const body = await parseJsonBody<{
+    relationshipType?: ApartmentRelationshipType;
+    isPrimaryContact?: boolean;
+    canViewFinances?: boolean;
+    validFrom?: string;
+    validTo?: string | null;
+  }>(request);
+
+  if (
+    body.relationshipType === undefined &&
+    body.isPrimaryContact === undefined &&
+    body.canViewFinances === undefined &&
+    body.validFrom === undefined &&
+    body.validTo === undefined
+  ) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Provide at least one relationship field to update.');
+  }
+
+  const existing = await env.DB.prepare(
+    `SELECT pa.id, pa.person_id, pa.apartment_id, pa.relationship_type, pa.is_primary_contact,
+            pa.can_view_finances, pa.finance_access_granted_by, pa.finance_access_granted_at,
+            pa.is_active, pa.valid_from, pa.valid_to, a.block, a.unit_number
+     FROM person_apartments pa
+     INNER JOIN apartments a ON a.id = pa.apartment_id
+     WHERE pa.id = ? AND pa.person_id = ?
+     LIMIT 1`
+  )
+    .bind(relationshipId, targetPersonId)
+    .first<{
+      id: string;
+      person_id: string;
+      apartment_id: string;
+      relationship_type: ApartmentRelationshipType;
+      is_primary_contact: number;
+      can_view_finances: number;
+      finance_access_granted_by: string | null;
+      finance_access_granted_at: string | null;
+      is_active: number;
+      valid_from: string;
+      valid_to: string | null;
+      block: 'A' | 'B';
+      unit_number: number;
+    }>();
+
+  if (!existing) {
+    throw new ApiHttpError(404, 'RELATIONSHIP_NOT_FOUND', 'Apartment relationship not found.');
+  }
+  if (existing.is_active !== 1) {
+    throw new ApiHttpError(
+      409,
+      'RELATIONSHIP_NOT_ACTIVE',
+      'Historical terminated relationships cannot be edited; create a new relationship period instead.'
+    );
+  }
+
+  const nextType = body.relationshipType ?? existing.relationship_type;
+  if (!VALID_RELATIONSHIPS.has(nextType)) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Unsupported relationshipType.');
+  }
+
+  const nextPrimary =
+    body.isPrimaryContact !== undefined
+      ? Boolean(body.isPrimaryContact)
+      : existing.is_primary_contact === 1;
+  const nextFinance =
+    body.canViewFinances !== undefined
+      ? Boolean(body.canViewFinances)
+      : existing.can_view_finances === 1;
+
+  const nowIso = new Date().toISOString();
+  const nextValidFrom =
+    body.validFrom !== undefined
+      ? normalizeIsoTimestamp(body.validFrom, 'validFrom')
+      : existing.valid_from;
+  const nextValidTo =
+    body.validTo !== undefined
+      ? body.validTo === null || body.validTo === ''
+        ? null
+        : normalizeIsoTimestamp(body.validTo, 'validTo')
+      : existing.valid_to;
+
+  if (nextValidTo !== null && nextValidTo < nextValidFrom) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'validTo cannot be earlier than validFrom.');
+  }
+
+  const existingSameTargetType = await env.DB.prepare(
+    `SELECT id, is_active, valid_from, valid_to
+     FROM person_apartments
+     WHERE person_id = ? AND apartment_id = ? AND relationship_type = ? AND id != ?`
+  )
+    .bind(targetPersonId, existing.apartment_id, nextType, existing.id)
+    .all<{
+      id: string;
+      is_active: number;
+      valid_from: string;
+      valid_to: string | null;
+    }>();
+
+  // If relationshipType changes, terminate the old active row and insert a new active row so full history is preserved.
+  if (nextType !== existing.relationship_type) {
+    const transitionFrom = body.validFrom !== undefined ? nextValidFrom : nowIso;
+    const oldEnd = transitionFrom >= existing.valid_from ? transitionFrom : nowIso;
+    if (nextValidTo !== null && nextValidTo < transitionFrom) {
+      throw new ApiHttpError(400, 'VALIDATION_ERROR', 'validTo cannot be earlier than validFrom.');
+    }
+
+    for (const row of existingSameTargetType.results ?? []) {
+      if (row.is_active === 1) {
+        throw new ApiHttpError(
+          409,
+          'ACTIVE_RELATIONSHIP_EXISTS',
+          'An active relationship of the target type already exists for this person and apartment.'
+        );
+      }
+      if (periodsOverlap(transitionFrom, nextValidTo, row.valid_from, row.valid_to)) {
+        throw new ApiHttpError(
+          409,
+          'RELATIONSHIP_PERIOD_OVERLAP',
+          'The target relationship period overlaps with an existing historical period.'
+        );
+      }
+    }
+
+    const newRelationshipId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE person_apartments
+         SET is_active = 0, can_view_finances = 0, valid_to = ?, updated_at = ?
+         WHERE id = ? AND person_id = ? AND is_active = 1`
+      ).bind(oldEnd, nowIso, existing.id, targetPersonId),
+      env.DB.prepare(
+        `INSERT INTO person_apartments (
+           id, person_id, apartment_id, relationship_type, is_primary_contact,
+           can_view_finances, finance_access_granted_by, finance_access_granted_at,
+           is_active, valid_from, valid_to, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
+      ).bind(
+        newRelationshipId,
+        targetPersonId,
+        existing.apartment_id,
+        nextType,
+        nextPrimary ? 1 : 0,
+        nextFinance ? 1 : 0,
+        nextFinance ? manager.personId : null,
+        nextFinance ? nowIso : null,
+        transitionFrom,
+        nextValidTo,
+        nowIso,
+        nowIso
+      ),
+      prepareAuditLogStatement(env, {
+        actorPersonId: manager.personId,
+        action: 'admin.apartment_relationship.updated',
+        targetKind: 'apartment',
+        targetId: existing.apartment_id,
+        metadata: {
+          apartmentId: existing.apartment_id,
+          personId: targetPersonId,
+          previousRelationshipId: existing.id,
+          relationshipId: newRelationshipId,
+          historyPreserved: true,
+          previous: {
+            relationshipType: existing.relationship_type,
+            isPrimaryContact: existing.is_primary_contact === 1,
+            canViewFinances: existing.can_view_finances === 1,
+            validFrom: existing.valid_from,
+            validTo: existing.valid_to,
+          },
+          next: {
+            relationshipType: nextType,
+            isPrimaryContact: nextPrimary,
+            canViewFinances: nextFinance,
+            validFrom: transitionFrom,
+            validTo: nextValidTo,
+          },
+        },
+        requestId: ctx.requestId,
+        createdAt: nowIso,
+      }),
+    ]);
+
+    return jsonSuccess(
+      {
+        relationshipId: newRelationshipId,
+        previousRelationshipId: existing.id,
+        personId: targetPersonId,
+        apartmentId: existing.apartment_id,
+        block: existing.block,
+        unitNumber: Number(existing.unit_number),
+        relationshipType: nextType,
+        isPrimaryContact: nextPrimary,
+        canViewFinances: nextFinance,
+        validFrom: transitionFrom,
+        validTo: nextValidTo,
+      },
+      env,
+      ctx,
+      200
+    );
+  }
+
+  // Same relationshipType: validate no overlap with historical periods, update in place with atomic audit log.
+  for (const row of existingSameTargetType.results ?? []) {
+    if (periodsOverlap(nextValidFrom, nextValidTo, row.valid_from, row.valid_to)) {
+      throw new ApiHttpError(
+        409,
+        'RELATIONSHIP_PERIOD_OVERLAP',
+        'The updated relationship period overlaps with an existing record.'
+      );
+    }
+  }
+
+  const financeChanged = nextFinance !== (existing.can_view_finances === 1);
+  const nextGrantedBy = financeChanged
+    ? nextFinance
+      ? manager.personId
+      : null
+    : existing.finance_access_granted_by;
+  const nextGrantedAt = financeChanged
+    ? nextFinance
+      ? nowIso
+      : null
+    : existing.finance_access_granted_at;
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE person_apartments
+       SET is_primary_contact = ?,
+           can_view_finances = ?,
+           finance_access_granted_by = ?,
+           finance_access_granted_at = ?,
+           valid_from = ?,
+           valid_to = ?,
+           updated_at = ?
+       WHERE id = ? AND person_id = ? AND is_active = 1`
+    ).bind(
+      nextPrimary ? 1 : 0,
+      nextFinance ? 1 : 0,
+      nextGrantedBy,
+      nextGrantedAt,
+      nextValidFrom,
+      nextValidTo,
+      nowIso,
+      existing.id,
+      targetPersonId
+    ),
+    prepareAuditLogStatement(env, {
+      actorPersonId: manager.personId,
+      action: 'admin.apartment_relationship.updated',
+      targetKind: 'apartment',
+      targetId: existing.apartment_id,
+      metadata: {
+        apartmentId: existing.apartment_id,
+        personId: targetPersonId,
+        relationshipId: existing.id,
+        historyPreserved: false,
+        previous: {
+          relationshipType: existing.relationship_type,
+          isPrimaryContact: existing.is_primary_contact === 1,
+          canViewFinances: existing.can_view_finances === 1,
+          validFrom: existing.valid_from,
+          validTo: existing.valid_to,
+        },
+        next: {
+          relationshipType: nextType,
+          isPrimaryContact: nextPrimary,
+          canViewFinances: nextFinance,
+          validFrom: nextValidFrom,
+          validTo: nextValidTo,
+        },
+      },
+      requestId: ctx.requestId,
+      createdAt: nowIso,
+    }),
+  ]);
+
+  return jsonSuccess(
+    {
+      relationshipId: existing.id,
+      personId: targetPersonId,
+      apartmentId: existing.apartment_id,
+      block: existing.block,
+      unitNumber: Number(existing.unit_number),
+      relationshipType: nextType,
+      isPrimaryContact: nextPrimary,
+      canViewFinances: nextFinance,
+      validFrom: nextValidFrom,
+      validTo: nextValidTo,
     },
     env,
     ctx,
@@ -524,29 +1022,72 @@ export async function handleAdminRemoveApartmentLink(
   assertMethod(request, ['DELETE']);
   const manager = await requireManager(request, env, ctx);
 
-  const nowIso = new Date().toISOString();
-  const res = await env.DB.prepare(
-    `UPDATE person_apartments
-     SET is_active = 0, can_view_finances = 0, valid_to = ?, updated_at = ?
-     WHERE id = ? AND person_id = ? AND is_active = 1`
+  const existing = await env.DB.prepare(
+    `SELECT id, apartment_id, relationship_type, valid_from, can_view_finances
+     FROM person_apartments
+     WHERE id = ? AND person_id = ? AND is_active = 1
+     LIMIT 1`
   )
-    .bind(nowIso, nowIso, relationshipId, targetPersonId)
-    .run();
+    .bind(relationshipId, targetPersonId)
+    .first<{
+      id: string;
+      apartment_id: string;
+      relationship_type: ApartmentRelationshipType;
+      valid_from: string;
+      can_view_finances: number;
+    }>();
 
-  if (Number(res.meta?.changes ?? 0) === 0) {
+  if (!existing) {
     throw new ApiHttpError(404, 'RELATIONSHIP_NOT_FOUND', 'Active apartment relationship not found.');
   }
 
-  await writeAuditLog(env, {
-    actorPersonId: manager.personId,
-    action: 'admin.apartment_relationship.revoked',
-    targetKind: 'person_apartment',
-    targetId: relationshipId,
-    metadata: { personId: targetPersonId },
-    requestId: ctx.requestId,
-  });
+  const nowIso = new Date().toISOString();
+  const validToParam = ctx.url.searchParams.get('validTo');
+  const terminationIso = validToParam ? normalizeIsoTimestamp(validToParam, 'validTo') : nowIso;
+  if (terminationIso < existing.valid_from) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Termination date cannot be earlier than validFrom.');
+  }
 
-  return jsonSuccess({ revoked: true, relationshipId }, env, ctx, 200);
+  const resBatch = await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE person_apartments
+       SET is_active = 0, can_view_finances = 0, valid_to = ?, updated_at = ?
+       WHERE id = ? AND person_id = ? AND is_active = 1`
+    ).bind(terminationIso, nowIso, relationshipId, targetPersonId),
+    prepareAuditLogStatement(env, {
+      actorPersonId: manager.personId,
+      action: 'admin.apartment_relationship.ended',
+      targetKind: 'apartment',
+      targetId: existing.apartment_id,
+      metadata: {
+        relationshipId,
+        apartmentId: existing.apartment_id,
+        personId: targetPersonId,
+        relationshipType: existing.relationship_type,
+        validFrom: existing.valid_from,
+        validTo: terminationIso,
+        previousCanViewFinances: existing.can_view_finances === 1,
+      },
+      requestId: ctx.requestId,
+      createdAt: nowIso,
+    }),
+  ]);
+
+  if (Number(resBatch[0]?.meta?.changes ?? 0) === 0) {
+    throw new ApiHttpError(404, 'RELATIONSHIP_NOT_FOUND', 'Active apartment relationship not found.');
+  }
+
+  return jsonSuccess(
+    {
+      revoked: true,
+      relationshipId,
+      apartmentId: existing.apartment_id,
+      validTo: terminationIso,
+    },
+    env,
+    ctx,
+    200
+  );
 }
 
 export async function handleAdminSetFinanceAccess(
@@ -559,33 +1100,29 @@ export async function handleAdminSetFinanceAccess(
   assertMethod(request, ['PATCH']);
   const manager = await requireManager(request, env, ctx);
 
-  const body = await parseJsonBody<{ canViewFinances?: boolean }>(request);
+  const body = await parseJsonBody<{ canViewFinances?: boolean; relationshipId?: string }>(request);
   if (typeof body.canViewFinances !== 'boolean') {
     throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Boolean canViewFinances is required.');
   }
 
-  const nowIso = new Date().toISOString();
-  const val = body.canViewFinances ? 1 : 0;
+  const activeLinksRes = body.relationshipId
+    ? await env.DB.prepare(
+        `SELECT id, relationship_type, can_view_finances
+         FROM person_apartments
+         WHERE id = ? AND person_id = ? AND apartment_id = ? AND is_active = 1`
+      )
+        .bind(body.relationshipId, targetPersonId, apartmentId)
+        .all<{ id: string; relationship_type: string; can_view_finances: number }>()
+    : await env.DB.prepare(
+        `SELECT id, relationship_type, can_view_finances
+         FROM person_apartments
+         WHERE person_id = ? AND apartment_id = ? AND is_active = 1`
+      )
+        .bind(targetPersonId, apartmentId)
+        .all<{ id: string; relationship_type: string; can_view_finances: number }>();
 
-  const res = await env.DB.prepare(
-    `UPDATE person_apartments
-     SET can_view_finances = ?,
-         finance_access_granted_by = ?,
-         finance_access_granted_at = ?,
-         updated_at = ?
-     WHERE person_id = ? AND apartment_id = ? AND is_active = 1`
-  )
-    .bind(
-      val,
-      body.canViewFinances ? manager.personId : null,
-      body.canViewFinances ? nowIso : null,
-      nowIso,
-      targetPersonId,
-      apartmentId
-    )
-    .run();
-
-  if (Number(res.meta?.changes ?? 0) === 0) {
+  const activeLinks = activeLinksRes.results ?? [];
+  if (activeLinks.length === 0) {
     throw new ApiHttpError(
       404,
       'ACTIVE_RELATIONSHIP_NOT_FOUND',
@@ -593,16 +1130,63 @@ export async function handleAdminSetFinanceAccess(
     );
   }
 
-  await writeAuditLog(env, {
-    actorPersonId: manager.personId,
-    action: body.canViewFinances
-      ? 'admin.finance_access.granted'
-      : 'admin.finance_access.revoked',
-    targetKind: 'apartment',
-    targetId: apartmentId,
-    metadata: { personId: targetPersonId, canViewFinances: body.canViewFinances },
-    requestId: ctx.requestId,
-  });
+  const nowIso = new Date().toISOString();
+  const val = body.canViewFinances ? 1 : 0;
+  const previousCanViewFinances = activeLinks.some((l) => l.can_view_finances === 1);
+
+  const updateStmt = body.relationshipId
+    ? env.DB.prepare(
+        `UPDATE person_apartments
+         SET can_view_finances = ?,
+             finance_access_granted_by = ?,
+             finance_access_granted_at = ?,
+             updated_at = ?
+         WHERE id = ? AND person_id = ? AND apartment_id = ? AND is_active = 1`
+      ).bind(
+        val,
+        body.canViewFinances ? manager.personId : null,
+        body.canViewFinances ? nowIso : null,
+        nowIso,
+        body.relationshipId,
+        targetPersonId,
+        apartmentId
+      )
+    : env.DB.prepare(
+        `UPDATE person_apartments
+         SET can_view_finances = ?,
+             finance_access_granted_by = ?,
+             finance_access_granted_at = ?,
+             updated_at = ?
+         WHERE person_id = ? AND apartment_id = ? AND is_active = 1`
+      ).bind(
+        val,
+        body.canViewFinances ? manager.personId : null,
+        body.canViewFinances ? nowIso : null,
+        nowIso,
+        targetPersonId,
+        apartmentId
+      );
+
+  await env.DB.batch([
+    updateStmt,
+    prepareAuditLogStatement(env, {
+      actorPersonId: manager.personId,
+      action: body.canViewFinances
+        ? 'admin.finance_access.granted'
+        : 'admin.finance_access.revoked',
+      targetKind: 'apartment',
+      targetId: apartmentId,
+      metadata: {
+        apartmentId,
+        personId: targetPersonId,
+        relationshipIds: activeLinks.map((l) => l.id),
+        previousCanViewFinances,
+        canViewFinances: body.canViewFinances,
+      },
+      requestId: ctx.requestId,
+      createdAt: nowIso,
+    }),
+  ]);
 
   return jsonSuccess(
     {
@@ -1043,11 +1627,22 @@ export async function handleAdminListApartments(
   assertMethod(request, ['GET']);
   await requireManager(request, env, ctx);
 
+  const blockFilter = (ctx.url.searchParams.get('block') || '').trim();
+  const occupancyFilter = (ctx.url.searchParams.get('occupancyStatus') || '').trim();
+  const q = (ctx.url.searchParams.get('q') || '').trim().toLowerCase();
+
+  if (blockFilter && blockFilter !== 'A' && blockFilter !== 'B') {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', "block filter must be 'A' or 'B'.");
+  }
+  if (occupancyFilter && !VALID_OCCUPANCY_STATUSES.has(occupancyFilter)) {
+    throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Unsupported occupancyStatus filter.');
+  }
+
   const nowIso = new Date().toISOString();
 
   const [aptsRes, linksRes] = await Promise.all([
     env.DB.prepare(
-      `SELECT id, block, unit_number, floor, layout
+      `SELECT id, block, unit_number, floor, layout, occupancy_status, created_at, updated_at
        FROM apartments
        ORDER BY block ASC, unit_number ASC`
     ).all<{
@@ -1056,6 +1651,9 @@ export async function handleAdminListApartments(
       unit_number: number;
       floor: number | null;
       layout: string | null;
+      occupancy_status: ApartmentOccupancyStatus;
+      created_at: string;
+      updated_at: string;
     }>(),
     env.DB.prepare(
       `SELECT
@@ -1136,16 +1734,805 @@ export async function handleAdminListApartments(
     peopleByApartment.set(row.apartment_id, list);
   }
 
-  const apartments = (aptsRes.results ?? []).map((row) => ({
-    apartmentId: row.id,
-    block: row.block,
-    unitNumber: Number(row.unit_number),
-    floor: row.floor !== null ? Number(row.floor) : null,
-    layout: row.layout,
-    people: peopleByApartment.get(row.id) ?? [],
-  }));
+  const apartments = (aptsRes.results ?? [])
+    .map((row) => ({
+      apartmentId: row.id,
+      block: row.block,
+      unitNumber: Number(row.unit_number),
+      floor: row.floor !== null ? Number(row.floor) : null,
+      layout: row.layout,
+      occupancyStatus: row.occupancy_status ?? 'unknown',
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      people: peopleByApartment.get(row.id) ?? [],
+    }))
+    .filter((apt) => {
+      if (blockFilter && apt.block !== blockFilter) return false;
+      if (occupancyFilter && apt.occupancyStatus !== occupancyFilter) return false;
+      if (q) {
+        const hay = [
+          apt.apartmentId,
+          formatApartmentCode(apt.block, apt.unitNumber),
+          apt.layout ?? '',
+          ...apt.people.flatMap((p) => [p.legalOriginalName, p.email ?? '', p.phone ?? '']),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
 
   return jsonSuccess({ apartments }, env, ctx, 200);
+}
+
+export async function handleAdminCreateApartment(
+  request: Request,
+  env: Env,
+  ctx: RequestContext
+): Promise<Response> {
+  assertMethod(request, ['POST']);
+  if (!isSameOriginAllowed(request, env)) {
+    throw new ApiHttpError(403, 'ORIGIN_NOT_ALLOWED', 'Cross-origin request denied.');
+  }
+  const manager = await requireManager(request, env, ctx);
+
+  const body = await parseJsonBody<{
+    block?: unknown;
+    unitNumber?: unknown;
+    floor?: unknown;
+    layout?: unknown;
+    occupancyStatus?: unknown;
+  }>(request);
+
+  const block = parseBlockInput(body.block);
+  const unitNumber = parseUnitNumberInput(body.unitNumber);
+  const floor = parseFloorInput(body.floor);
+  const layout = parseLayoutInput(body.layout);
+  const occupancyStatus: ApartmentOccupancyStatus =
+    body.occupancyStatus !== undefined ? parseOccupancyInput(body.occupancyStatus) : 'unknown';
+
+  const unitConflict = await env.DB.prepare(
+    'SELECT id FROM apartments WHERE block = ? AND unit_number = ? LIMIT 1'
+  )
+    .bind(block, unitNumber)
+    .first<{ id: string }>();
+
+  if (unitConflict) {
+    throw new ApiHttpError(
+      409,
+      'APARTMENT_UNIT_CONFLICT',
+      `Apartment ${formatApartmentCode(block, unitNumber)} already exists.`
+    );
+  }
+
+  const preferredId = `${block}-${unitNumber}`;
+  const idTaken = await env.DB.prepare('SELECT id FROM apartments WHERE id = ? LIMIT 1')
+    .bind(preferredId)
+    .first<{ id: string }>();
+  const newId = idTaken ? `apt_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}` : preferredId;
+  const nowIso = new Date().toISOString();
+
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO apartments (
+         id, block, unit_number, floor, layout, occupancy_status, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(newId, block, unitNumber, floor, layout, occupancyStatus, nowIso, nowIso),
+    prepareAuditLogStatement(env, {
+      actorPersonId: manager.personId,
+      action: 'admin.apartment.created',
+      targetKind: 'apartment',
+      targetId: newId,
+      metadata: {
+        apartmentId: newId,
+        block,
+        unitNumber,
+        formattedCode: formatApartmentCode(block, unitNumber),
+        floor,
+        layout,
+        occupancyStatus,
+      },
+      requestId: ctx.requestId,
+      createdAt: nowIso,
+    }),
+  ]);
+
+  return jsonSuccess(
+    {
+      apartment: {
+        apartmentId: newId,
+        block,
+        unitNumber,
+        floor,
+        layout,
+        occupancyStatus,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        people: [],
+      },
+    },
+    env,
+    ctx,
+    201
+  );
+}
+
+export async function handleAdminGetApartmentDetail(
+  request: Request,
+  env: Env,
+  ctx: RequestContext,
+  apartmentId: string
+): Promise<Response> {
+  assertMethod(request, ['GET']);
+  await requireManager(request, env, ctx);
+
+  const apt = await env.DB.prepare(
+    `SELECT id, block, unit_number, floor, layout, occupancy_status, created_at, updated_at
+     FROM apartments
+     WHERE id = ?
+     LIMIT 1`
+  )
+    .bind(apartmentId)
+    .first<{
+      id: string;
+      block: 'A' | 'B';
+      unit_number: number;
+      floor: number | null;
+      layout: string | null;
+      occupancy_status: ApartmentOccupancyStatus;
+      created_at: string;
+      updated_at: string;
+    }>();
+
+  if (!apt) {
+    throw new ApiHttpError(404, 'APARTMENT_NOT_FOUND', `Apartment ${apartmentId} not found.`);
+  }
+
+  const [linksRes, auditRes, chargesCountRow, paymentsCountRow, requestsCountRow] = await Promise.all([
+    env.DB.prepare(
+      `SELECT
+         pa.id AS relationship_id,
+         pa.apartment_id,
+         pa.person_id,
+         pa.relationship_type,
+         pa.is_primary_contact,
+         pa.can_view_finances,
+         pa.is_active,
+         pa.valid_from,
+         pa.valid_to,
+         pa.created_at,
+         pa.updated_at,
+         p.legal_original_name,
+         p.email,
+         p.phone,
+         p.status
+       FROM person_apartments pa
+       INNER JOIN people p ON p.id = pa.person_id
+       WHERE pa.apartment_id = ?
+       ORDER BY pa.is_active DESC,
+                pa.is_primary_contact DESC,
+                CASE pa.relationship_type
+                  WHEN 'owner' THEN 0
+                  WHEN 'co_owner' THEN 1
+                  WHEN 'tenant' THEN 2
+                  WHEN 'family_member' THEN 3
+                  ELSE 4
+                END ASC,
+                COALESCE(pa.valid_to, pa.updated_at) DESC,
+                pa.valid_from DESC`
+    )
+      .bind(apartmentId)
+      .all<{
+        relationship_id: string;
+        apartment_id: string;
+        person_id: string;
+        relationship_type: ApartmentRelationshipType;
+        is_primary_contact: number;
+        can_view_finances: number;
+        is_active: number;
+        valid_from: string;
+        valid_to: string | null;
+        created_at: string;
+        updated_at: string;
+        legal_original_name: string;
+        email: string | null;
+        phone: string | null;
+        status: 'invited' | 'active' | 'suspended';
+      }>(),
+    env.DB.prepare(
+      `SELECT al.id, al.actor_person_id, p.legal_original_name AS actor_name,
+              al.action, al.target_kind, al.target_id, al.metadata_json, al.request_id, al.created_at
+       FROM audit_log al
+       LEFT JOIN people p ON p.id = al.actor_person_id
+       WHERE (al.target_kind = 'apartment' AND al.target_id = ?)
+          OR json_extract(al.metadata_json, '$.apartmentId') = ?
+       ORDER BY al.created_at DESC
+       LIMIT 100`
+    )
+      .bind(apartmentId, apartmentId)
+      .all<{
+        id: string;
+        actor_person_id: string | null;
+        actor_name: string | null;
+        action: string;
+        target_kind: string;
+        target_id: string;
+        metadata_json: string;
+        request_id: string;
+        created_at: string;
+      }>(),
+    env.DB.prepare('SELECT COUNT(*) AS count FROM charges WHERE apartment_id = ?')
+      .bind(apartmentId)
+      .first<{ count: number }>(),
+    env.DB.prepare('SELECT COUNT(*) AS count FROM payments WHERE apartment_id = ?')
+      .bind(apartmentId)
+      .first<{ count: number }>(),
+    env.DB.prepare('SELECT COUNT(*) AS count FROM requests WHERE apartment_id = ?')
+      .bind(apartmentId)
+      .first<{ count: number }>(),
+  ]);
+
+  const nowIso = new Date().toISOString();
+  const activeRelationships: Array<{
+    relationshipId: string;
+    personId: string;
+    legalOriginalName: string;
+    email: string | null;
+    phone: string | null;
+    status: 'invited' | 'active' | 'suspended';
+    relationshipType: ApartmentRelationshipType;
+    isPrimaryContact: boolean;
+    canViewFinances: boolean;
+    isActive: boolean;
+    validFrom: string;
+    validTo: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }> = [];
+  const historicalRelationships: typeof activeRelationships = [];
+
+  for (const row of linksRes.results ?? []) {
+    const dto = {
+      relationshipId: row.relationship_id,
+      personId: row.person_id,
+      legalOriginalName: row.legal_original_name,
+      email: row.email,
+      phone: row.phone,
+      status: row.status,
+      relationshipType: row.relationship_type,
+      isPrimaryContact: row.is_primary_contact === 1,
+      canViewFinances: row.can_view_finances === 1,
+      isActive: row.is_active === 1,
+      validFrom: row.valid_from,
+      validTo: row.valid_to,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+
+    const isCurrentlyActive =
+      row.is_active === 1 && row.valid_from <= nowIso && (!row.valid_to || row.valid_to > nowIso);
+
+    if (isCurrentlyActive) {
+      activeRelationships.push(dto);
+    } else if (row.is_active === 0 || (row.valid_to !== null && row.valid_to <= nowIso)) {
+      historicalRelationships.push(dto);
+    }
+  }
+
+  const auditHistory = (auditRes.results ?? []).map((row) => ({
+    id: row.id,
+    actorPersonId: row.actor_person_id,
+    actorName: row.actor_name,
+    action: row.action,
+    targetKind: row.target_kind,
+    targetId: row.target_id,
+    metadata: JSON.parse(row.metadata_json || '{}') as Record<string, unknown>,
+    requestId: row.request_id,
+    createdAt: row.created_at,
+  }));
+
+  return jsonSuccess(
+    {
+      apartment: {
+        apartmentId: apt.id,
+        block: apt.block,
+        unitNumber: Number(apt.unit_number),
+        floor: apt.floor !== null ? Number(apt.floor) : null,
+        layout: apt.layout,
+        occupancyStatus: apt.occupancy_status ?? 'unknown',
+        createdAt: apt.created_at,
+        updatedAt: apt.updated_at,
+      },
+      activeRelationships,
+      historicalRelationships,
+      auditHistory,
+      dependencies: {
+        activeRelationshipsCount: activeRelationships.length,
+        financeRecordsCount:
+          Number(chargesCountRow?.count ?? 0) + Number(paymentsCountRow?.count ?? 0),
+        serviceDeskRequestsCount: Number(requestsCountRow?.count ?? 0),
+      },
+    },
+    env,
+    ctx,
+    200
+  );
+}
+
+export async function handleAdminUpdateApartment(
+  request: Request,
+  env: Env,
+  ctx: RequestContext,
+  apartmentId: string
+): Promise<Response> {
+  assertMethod(request, ['PATCH']);
+  if (!isSameOriginAllowed(request, env)) {
+    throw new ApiHttpError(403, 'ORIGIN_NOT_ALLOWED', 'Cross-origin request denied.');
+  }
+  const manager = await requireManager(request, env, ctx);
+
+  const body = await parseJsonBody<{
+    floor?: unknown;
+    layout?: unknown;
+    occupancyStatus?: unknown;
+    block?: unknown;
+    unitNumber?: unknown;
+  }>(request);
+
+  if (body.block !== undefined || body.unitNumber !== undefined) {
+    throw new ApiHttpError(
+      400,
+      'USE_PROTECTED_UNIT_ENDPOINT',
+      'Changing block or unitNumber requires the protected /unit endpoint.'
+    );
+  }
+
+  if (
+    body.floor === undefined &&
+    body.layout === undefined &&
+    body.occupancyStatus === undefined
+  ) {
+    throw new ApiHttpError(
+      400,
+      'VALIDATION_ERROR',
+      'Provide at least one field (floor, layout, occupancyStatus) to update.'
+    );
+  }
+
+  const current = await env.DB.prepare(
+    `SELECT id, block, unit_number, floor, layout, occupancy_status, created_at, updated_at
+     FROM apartments WHERE id = ? LIMIT 1`
+  )
+    .bind(apartmentId)
+    .first<{
+      id: string;
+      block: 'A' | 'B';
+      unit_number: number;
+      floor: number | null;
+      layout: string | null;
+      occupancy_status: ApartmentOccupancyStatus;
+      created_at: string;
+      updated_at: string;
+    }>();
+
+  if (!current) {
+    throw new ApiHttpError(404, 'APARTMENT_NOT_FOUND', `Apartment ${apartmentId} not found.`);
+  }
+
+  const nextFloor = body.floor !== undefined ? parseFloorInput(body.floor) : current.floor;
+  const nextLayout = body.layout !== undefined ? parseLayoutInput(body.layout) : current.layout;
+  const nextOccupancy =
+    body.occupancyStatus !== undefined
+      ? parseOccupancyInput(body.occupancyStatus)
+      : current.occupancy_status;
+
+  const paramsChanged = nextFloor !== current.floor || nextLayout !== current.layout;
+  const occupancyChanged = nextOccupancy !== current.occupancy_status;
+
+  if (!paramsChanged && !occupancyChanged) {
+    return jsonSuccess(
+      {
+        apartment: {
+          apartmentId: current.id,
+          block: current.block,
+          unitNumber: Number(current.unit_number),
+          floor: current.floor !== null ? Number(current.floor) : null,
+          layout: current.layout,
+          occupancyStatus: current.occupancy_status,
+          createdAt: current.created_at,
+          updatedAt: current.updated_at,
+        },
+      },
+      env,
+      ctx,
+      200
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  const statements: D1PreparedStatement[] = [
+    env.DB.prepare(
+      `UPDATE apartments
+       SET floor = ?, layout = ?, occupancy_status = ?, updated_at = ?
+       WHERE id = ?`
+    ).bind(nextFloor, nextLayout, nextOccupancy, nowIso, apartmentId),
+  ];
+
+  if (paramsChanged) {
+    statements.push(
+      prepareAuditLogStatement(env, {
+        actorPersonId: manager.personId,
+        action: 'admin.apartment.updated',
+        targetKind: 'apartment',
+        targetId: apartmentId,
+        metadata: {
+          apartmentId,
+          previousValues: { floor: current.floor, layout: current.layout },
+          newValues: { floor: nextFloor, layout: nextLayout },
+        },
+        requestId: ctx.requestId,
+        createdAt: nowIso,
+      })
+    );
+  }
+
+  if (occupancyChanged) {
+    statements.push(
+      prepareAuditLogStatement(env, {
+        actorPersonId: manager.personId,
+        action: 'admin.apartment.occupancy_updated',
+        targetKind: 'apartment',
+        targetId: apartmentId,
+        metadata: {
+          apartmentId,
+          previousOccupancyStatus: current.occupancy_status,
+          occupancyStatus: nextOccupancy,
+        },
+        requestId: ctx.requestId,
+        createdAt: nowIso,
+      })
+    );
+  }
+
+  await env.DB.batch(statements);
+
+  return jsonSuccess(
+    {
+      apartment: {
+        apartmentId: current.id,
+        block: current.block,
+        unitNumber: Number(current.unit_number),
+        floor: nextFloor,
+        layout: nextLayout,
+        occupancyStatus: nextOccupancy,
+        createdAt: current.created_at,
+        updatedAt: nowIso,
+      },
+    },
+    env,
+    ctx,
+    200
+  );
+}
+
+export async function handleAdminUpdateApartmentOccupancy(
+  request: Request,
+  env: Env,
+  ctx: RequestContext,
+  apartmentId: string
+): Promise<Response> {
+  assertMethod(request, ['PATCH']);
+  if (!isSameOriginAllowed(request, env)) {
+    throw new ApiHttpError(403, 'ORIGIN_NOT_ALLOWED', 'Cross-origin request denied.');
+  }
+  const manager = await requireManager(request, env, ctx);
+
+  const body = await parseJsonBody<{ occupancyStatus?: unknown }>(request);
+  const nextOccupancy = parseOccupancyInput(body.occupancyStatus);
+
+  const current = await env.DB.prepare(
+    `SELECT id, block, unit_number, floor, layout, occupancy_status, created_at, updated_at
+     FROM apartments WHERE id = ? LIMIT 1`
+  )
+    .bind(apartmentId)
+    .first<{
+      id: string;
+      block: 'A' | 'B';
+      unit_number: number;
+      floor: number | null;
+      layout: string | null;
+      occupancy_status: ApartmentOccupancyStatus;
+      created_at: string;
+      updated_at: string;
+    }>();
+
+  if (!current) {
+    throw new ApiHttpError(404, 'APARTMENT_NOT_FOUND', `Apartment ${apartmentId} not found.`);
+  }
+
+  if (nextOccupancy === current.occupancy_status) {
+    return jsonSuccess(
+      {
+        apartment: {
+          apartmentId: current.id,
+          block: current.block,
+          unitNumber: Number(current.unit_number),
+          floor: current.floor !== null ? Number(current.floor) : null,
+          layout: current.layout,
+          occupancyStatus: current.occupancy_status,
+          createdAt: current.created_at,
+          updatedAt: current.updated_at,
+        },
+      },
+      env,
+      ctx,
+      200
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(
+      'UPDATE apartments SET occupancy_status = ?, updated_at = ? WHERE id = ?'
+    ).bind(nextOccupancy, nowIso, apartmentId),
+    prepareAuditLogStatement(env, {
+      actorPersonId: manager.personId,
+      action: 'admin.apartment.occupancy_updated',
+      targetKind: 'apartment',
+      targetId: apartmentId,
+      metadata: {
+        apartmentId,
+        previousOccupancyStatus: current.occupancy_status,
+        occupancyStatus: nextOccupancy,
+      },
+      requestId: ctx.requestId,
+      createdAt: nowIso,
+    }),
+  ]);
+
+  return jsonSuccess(
+    {
+      apartment: {
+        apartmentId: current.id,
+        block: current.block,
+        unitNumber: Number(current.unit_number),
+        floor: current.floor !== null ? Number(current.floor) : null,
+        layout: current.layout,
+        occupancyStatus: nextOccupancy,
+        createdAt: current.created_at,
+        updatedAt: nowIso,
+      },
+    },
+    env,
+    ctx,
+    200
+  );
+}
+
+export async function handleAdminUpdateApartmentUnit(
+  request: Request,
+  env: Env,
+  ctx: RequestContext,
+  apartmentId: string
+): Promise<Response> {
+  assertMethod(request, ['PATCH']);
+  if (!isSameOriginAllowed(request, env)) {
+    throw new ApiHttpError(403, 'ORIGIN_NOT_ALLOWED', 'Cross-origin request denied.');
+  }
+  const manager = await requireManager(request, env, ctx);
+
+  const body = await parseJsonBody<{
+    block?: unknown;
+    unitNumber?: unknown;
+    reason?: unknown;
+  }>(request);
+
+  const nextBlock = parseBlockInput(body.block);
+  const nextUnitNumber = parseUnitNumberInput(body.unitNumber);
+  const reason = typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 240) : null;
+
+  const current = await env.DB.prepare(
+    `SELECT id, block, unit_number, floor, layout, occupancy_status, created_at, updated_at
+     FROM apartments WHERE id = ? LIMIT 1`
+  )
+    .bind(apartmentId)
+    .first<{
+      id: string;
+      block: 'A' | 'B';
+      unit_number: number;
+      floor: number | null;
+      layout: string | null;
+      occupancy_status: ApartmentOccupancyStatus;
+      created_at: string;
+      updated_at: string;
+    }>();
+
+  if (!current) {
+    throw new ApiHttpError(404, 'APARTMENT_NOT_FOUND', `Apartment ${apartmentId} not found.`);
+  }
+
+  const conflict = await env.DB.prepare(
+    'SELECT id FROM apartments WHERE block = ? AND unit_number = ? AND id != ? LIMIT 1'
+  )
+    .bind(nextBlock, nextUnitNumber, apartmentId)
+    .first<{ id: string }>();
+
+  if (conflict) {
+    throw new ApiHttpError(
+      409,
+      'APARTMENT_UNIT_CONFLICT',
+      `Apartment ${formatApartmentCode(nextBlock, nextUnitNumber)} already exists.`
+    );
+  }
+
+  if (current.block === nextBlock && Number(current.unit_number) === nextUnitNumber) {
+    return jsonSuccess(
+      {
+        apartment: {
+          apartmentId: current.id,
+          block: current.block,
+          unitNumber: Number(current.unit_number),
+          floor: current.floor !== null ? Number(current.floor) : null,
+          layout: current.layout,
+          occupancyStatus: current.occupancy_status,
+          createdAt: current.created_at,
+          updatedAt: current.updated_at,
+        },
+      },
+      env,
+      ctx,
+      200
+    );
+  }
+
+  const nowIso = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(
+      'UPDATE apartments SET block = ?, unit_number = ?, updated_at = ? WHERE id = ?'
+    ).bind(nextBlock, nextUnitNumber, nowIso, apartmentId),
+    prepareAuditLogStatement(env, {
+      actorPersonId: manager.personId,
+      action: 'admin.apartment.unit_changed',
+      targetKind: 'apartment',
+      targetId: apartmentId,
+      metadata: {
+        apartmentId,
+        previousBlock: current.block,
+        previousUnitNumber: Number(current.unit_number),
+        previousFormattedCode: formatApartmentCode(current.block, Number(current.unit_number)),
+        block: nextBlock,
+        unitNumber: nextUnitNumber,
+        formattedCode: formatApartmentCode(nextBlock, nextUnitNumber),
+        reason,
+      },
+      requestId: ctx.requestId,
+      createdAt: nowIso,
+    }),
+  ]);
+
+  return jsonSuccess(
+    {
+      apartment: {
+        apartmentId: current.id,
+        block: nextBlock,
+        unitNumber: nextUnitNumber,
+        floor: current.floor !== null ? Number(current.floor) : null,
+        layout: current.layout,
+        occupancyStatus: current.occupancy_status,
+        createdAt: current.created_at,
+        updatedAt: nowIso,
+      },
+    },
+    env,
+    ctx,
+    200
+  );
+}
+
+export async function handleAdminGetApartmentHistory(
+  request: Request,
+  env: Env,
+  ctx: RequestContext,
+  apartmentId: string
+): Promise<Response> {
+  assertMethod(request, ['GET']);
+  await requireManager(request, env, ctx);
+
+  const apt = await env.DB.prepare('SELECT id FROM apartments WHERE id = ? LIMIT 1')
+    .bind(apartmentId)
+    .first<{ id: string }>();
+
+  if (!apt) {
+    throw new ApiHttpError(404, 'APARTMENT_NOT_FOUND', `Apartment ${apartmentId} not found.`);
+  }
+
+  const [relRes, auditRes] = await Promise.all([
+    env.DB.prepare(
+      `SELECT pa.id AS relationship_id, pa.person_id, p.legal_original_name, p.email, p.phone, p.status,
+              pa.relationship_type, pa.is_primary_contact, pa.can_view_finances,
+              pa.is_active, pa.valid_from, pa.valid_to, pa.created_at, pa.updated_at
+       FROM person_apartments pa
+       INNER JOIN people p ON p.id = pa.person_id
+       WHERE pa.apartment_id = ?
+       ORDER BY pa.is_active DESC, COALESCE(pa.valid_to, pa.updated_at) DESC, pa.valid_from DESC`
+    )
+      .bind(apartmentId)
+      .all<{
+        relationship_id: string;
+        person_id: string;
+        legal_original_name: string;
+        email: string | null;
+        phone: string | null;
+        status: 'invited' | 'active' | 'suspended';
+        relationship_type: ApartmentRelationshipType;
+        is_primary_contact: number;
+        can_view_finances: number;
+        is_active: number;
+        valid_from: string;
+        valid_to: string | null;
+        created_at: string;
+        updated_at: string;
+      }>(),
+    env.DB.prepare(
+      `SELECT al.id, al.actor_person_id, p.legal_original_name AS actor_name,
+              al.action, al.target_kind, al.target_id, al.metadata_json, al.request_id, al.created_at
+       FROM audit_log al
+       LEFT JOIN people p ON p.id = al.actor_person_id
+       WHERE (al.target_kind = 'apartment' AND al.target_id = ?)
+          OR json_extract(al.metadata_json, '$.apartmentId') = ?
+       ORDER BY al.created_at DESC
+       LIMIT 100`
+    )
+      .bind(apartmentId, apartmentId)
+      .all<{
+        id: string;
+        actor_person_id: string | null;
+        actor_name: string | null;
+        action: string;
+        target_kind: string;
+        target_id: string;
+        metadata_json: string;
+        request_id: string;
+        created_at: string;
+      }>(),
+  ]);
+
+  return jsonSuccess(
+    {
+      apartmentId,
+      relationships: (relRes.results ?? []).map((row) => ({
+        relationshipId: row.relationship_id,
+        personId: row.person_id,
+        legalOriginalName: row.legal_original_name,
+        email: row.email,
+        phone: row.phone,
+        status: row.status,
+        relationshipType: row.relationship_type,
+        isPrimaryContact: row.is_primary_contact === 1,
+        canViewFinances: row.can_view_finances === 1,
+        isActive: row.is_active === 1,
+        validFrom: row.valid_from,
+        validTo: row.valid_to,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+      })),
+      auditEvents: (auditRes.results ?? []).map((row) => ({
+        id: row.id,
+        actorPersonId: row.actor_person_id,
+        actorName: row.actor_name,
+        action: row.action,
+        targetKind: row.target_kind,
+        targetId: row.target_id,
+        metadata: JSON.parse(row.metadata_json || '{}') as Record<string, unknown>,
+        requestId: row.request_id,
+        createdAt: row.created_at,
+      })),
+    },
+    env,
+    ctx,
+    200
+  );
 }
 
 export async function handleAdminSetPersonStatus(

@@ -27,6 +27,7 @@ import {
   ServiceDeskRequestDetail,
   ServiceDeskStatus,
 } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 import { ServiceDeskPriorityLabel, ServiceDeskStatusLabel } from '../common/StatusLabel';
 import {
   MAX_CLIENT_ATTACHMENTS,
@@ -302,7 +303,10 @@ export function MaintenanceRequestDetails() {
               <span>
                 {req.apartmentId ? (
                   <>
-                    {t.common.aptShort} <bdi dir="ltr">{req.apartmentId}</bdi>
+                    {t.common.aptShort}{' '}
+                    <bdi dir="ltr">
+                      {formatApartmentCode(req.apartmentId, req.apartmentBlock, req.apartmentUnitNumber)}
+                    </bdi>
                   </>
                 ) : (
                   t.serviceDesk.locations[req.locationArea]

@@ -2,7 +2,10 @@ import { jsonError } from '../http/response';
 import type { Env, RequestContext } from '../types';
 import {
   handleAdminAuditLog,
+  handleAdminCreateApartment,
   handleAdminCreatePerson,
+  handleAdminGetApartmentDetail,
+  handleAdminGetApartmentHistory,
   handleAdminGetSettings,
   handleAdminIssueActionToken,
   handleAdminListApartments,
@@ -13,6 +16,10 @@ import {
   handleAdminSetFinanceAccess,
   handleAdminSetPersonStatus,
   handleAdminSetRoles,
+  handleAdminUpdateApartment,
+  handleAdminUpdateApartmentLink,
+  handleAdminUpdateApartmentOccupancy,
+  handleAdminUpdateApartmentUnit,
   handleAdminUpdateSettings,
   handleAdminUpsertApartmentLink,
 } from './admin';
@@ -330,14 +337,24 @@ export async function routeApiV1(
     return handleAdminUpsertApartmentLink(request, env, ctx, decodeURIComponent(aptLinkMatch[1]));
   }
 
-  const aptUnlinkMatch = path.match(/^\/api\/v1\/admin\/people\/([^/]+)\/apartments\/([^/]+)$/);
-  if (aptUnlinkMatch) {
-    return handleAdminRemoveApartmentLink(
-      request,
+  const aptRelItemMatch = path.match(/^\/api\/v1\/admin\/people\/([^/]+)\/apartments\/([^/]+)$/);
+  if (aptRelItemMatch) {
+    const pid = decodeURIComponent(aptRelItemMatch[1]);
+    const relId = decodeURIComponent(aptRelItemMatch[2]);
+    if (request.method === 'PATCH') {
+      return handleAdminUpdateApartmentLink(request, env, ctx, pid, relId);
+    }
+    if (request.method === 'DELETE') {
+      return handleAdminRemoveApartmentLink(request, env, ctx, pid, relId);
+    }
+    return jsonError(
+      405,
+      'METHOD_NOT_ALLOWED',
+      `Method ${request.method} is not allowed.`,
       env,
       ctx,
-      decodeURIComponent(aptUnlinkMatch[1]),
-      decodeURIComponent(aptUnlinkMatch[2])
+      undefined,
+      { allow: 'PATCH, DELETE' }
     );
   }
 
@@ -377,7 +394,63 @@ export async function routeApiV1(
   }
 
   if (path === '/api/v1/admin/apartments') {
-    return handleAdminListApartments(request, env, ctx);
+    if (request.method === 'GET') return handleAdminListApartments(request, env, ctx);
+    if (request.method === 'POST') return handleAdminCreateApartment(request, env, ctx);
+    return jsonError(
+      405,
+      'METHOD_NOT_ALLOWED',
+      `Method ${request.method} is not allowed.`,
+      env,
+      ctx,
+      undefined,
+      { allow: 'GET, POST' }
+    );
+  }
+
+  const adminAptOccupancyMatch = path.match(/^\/api\/v1\/admin\/apartments\/([^/]+)\/occupancy$/);
+  if (adminAptOccupancyMatch) {
+    return handleAdminUpdateApartmentOccupancy(
+      request,
+      env,
+      ctx,
+      decodeURIComponent(adminAptOccupancyMatch[1])
+    );
+  }
+
+  const adminAptUnitMatch = path.match(/^\/api\/v1\/admin\/apartments\/([^/]+)\/unit$/);
+  if (adminAptUnitMatch) {
+    return handleAdminUpdateApartmentUnit(
+      request,
+      env,
+      ctx,
+      decodeURIComponent(adminAptUnitMatch[1])
+    );
+  }
+
+  const adminAptHistoryMatch = path.match(/^\/api\/v1\/admin\/apartments\/([^/]+)\/history$/);
+  if (adminAptHistoryMatch) {
+    return handleAdminGetApartmentHistory(
+      request,
+      env,
+      ctx,
+      decodeURIComponent(adminAptHistoryMatch[1])
+    );
+  }
+
+  const adminAptDetailMatch = path.match(/^\/api\/v1\/admin\/apartments\/([^/]+)$/);
+  if (adminAptDetailMatch) {
+    const aptId = decodeURIComponent(adminAptDetailMatch[1]);
+    if (request.method === 'GET') return handleAdminGetApartmentDetail(request, env, ctx, aptId);
+    if (request.method === 'PATCH') return handleAdminUpdateApartment(request, env, ctx, aptId);
+    return jsonError(
+      405,
+      'METHOD_NOT_ALLOWED',
+      `Method ${request.method} is not allowed.`,
+      env,
+      ctx,
+      undefined,
+      { allow: 'GET, PATCH' }
+    );
   }
 
   if (path === '/api/v1/admin/settings') {

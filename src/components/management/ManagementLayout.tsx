@@ -20,7 +20,7 @@ import { SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../i18n/translations';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
 import { LanguageCode, ManagementRoute } from '../../types/abr1';
-import { getTodayFormatted } from '../../utils/formatters';
+import { formatApartmentCode, getTodayFormatted } from '../../utils/formatters';
 import { BrandMark } from '../common/BrandMark';
 
 export function ManagementLayout({ children }: { children: React.ReactNode }) {
@@ -163,7 +163,10 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
 
     if (!isStaffOnly) {
       const aptMatch = apartments.find(
-        (a) => a.id.toLowerCase() === q || a.ownerName.toLowerCase().includes(q)
+        (a) =>
+          a.id.toLowerCase() === q ||
+          formatApartmentCode(a.id, a.block).toLowerCase() === q ||
+          a.ownerName.toLowerCase().includes(q)
       );
       if (aptMatch) {
         setSelectedAdminApartmentId(aptMatch.id);
@@ -266,20 +269,31 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
       <div
         className={`${isMobileDrawer ? 'abr1-drawer-footer pt-3' : 'p-3'} border-t border-outline space-y-2`}
       >
-        {hasResidentPortalAccess && (
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setResidentRoute('home');
-              setPortalMode('resident');
-            }}
-            className="w-full min-h-[44px] px-3 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary flex items-center justify-center gap-2 transition-colors cursor-pointer"
-          >
-            <Home className="w-4 h-4 text-accent shrink-0" />
-            <span className="truncate">{format(t.management.backToResident, { apt: activeApartmentId })}</span>
-          </button>
-        )}
+        {hasResidentPortalAccess && (() => {
+          const activeLink =
+            authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
+            authUser?.apartments[0];
+          const formattedActiveApt =
+            formatApartmentCode(
+              activeLink?.apartmentId ?? activeApartmentId,
+              activeLink?.block,
+              activeLink?.unitNumber
+            ) || '—';
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setResidentRoute('home');
+                setPortalMode('resident');
+              }}
+              className="w-full min-h-[44px] px-3 py-2.5 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <Home className="w-4 h-4 text-accent shrink-0" />
+              <span className="truncate">{format(t.management.backToResident, { apt: formattedActiveApt })}</span>
+            </button>
+          );
+        })()}
         <button
           type="button"
           onClick={() => {

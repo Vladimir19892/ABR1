@@ -19,6 +19,7 @@ import {
   ServiceDeskLocationArea,
   ServiceDeskStatus,
 } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 import { ServiceDeskPriorityLabel, ServiceDeskStatusLabel } from '../common/StatusLabel';
 
 const CATEGORIES: ServiceDeskCategory[] = [
@@ -103,6 +104,9 @@ export function MyRequests() {
         r.title.toLowerCase().includes(q) ||
         r.description.toLowerCase().includes(q) ||
         (r.apartmentId ?? '').toLowerCase().includes(q) ||
+        (r.apartmentId
+          ? formatApartmentCode(r.apartmentId, r.apartmentBlock, r.apartmentUnitNumber).toLowerCase().includes(q)
+          : false) ||
         (r.locationDetail ?? '').toLowerCase().includes(q)
       );
     });
@@ -332,7 +336,10 @@ export function MyRequests() {
                       <span>
                         {req.apartmentId ? (
                           <>
-                            {t.common.aptShort} <bdi dir="ltr">{req.apartmentId}</bdi>
+                            {t.common.aptShort}{' '}
+                            <bdi dir="ltr">
+                              {formatApartmentCode(req.apartmentId, req.apartmentBlock, req.apartmentUnitNumber)}
+                            </bdi>
                           </>
                         ) : (
                           localizeLoc(req.locationArea as ServiceDeskLocationArea)

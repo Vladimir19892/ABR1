@@ -14,7 +14,7 @@ import { SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../i18n/translations';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
 import { LanguageCode, ResidentRoute } from '../../types/abr1';
-import { getInitials } from '../../utils/formatters';
+import { formatApartmentCode, getInitials } from '../../utils/formatters';
 import { BrandMark } from '../common/BrandMark';
 
 interface ResidentLayoutProps {
@@ -26,6 +26,7 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
     residentRoute,
     setResidentRoute,
     setPortalMode,
+    apartments,
     activeApartmentId,
     authUser,
     canAccessManagement,
@@ -34,12 +35,26 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
   } = useAbr1();
 
   const { t, lang, setLanguage } = useTranslation();
-  const displayName = authUser?.legalOriginalName ?? activeApartmentId;
-  const activeBlockAudience = activeApartmentId.startsWith('B-') ? 'Блок B' : 'Блок A';
+  const activeAptLink =
+    authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
+    authUser?.apartments[0] ??
+    null;
+  const demoApt = !authUser
+    ? (apartments.find((a) => a.id === activeApartmentId) ?? apartments[0])
+    : null;
+  const displayAptCode =
+    formatApartmentCode(
+      activeAptLink?.apartmentId ?? (authUser ? activeApartmentId : demoApt?.id),
+      activeAptLink?.block ?? demoApt?.block ?? null,
+      activeAptLink?.unitNumber ?? null
+    ) || '—';
+  const activeBlock = authUser ? (activeAptLink?.block ?? null) : (demoApt?.block ?? 'A');
+  const displayName = authUser?.legalOriginalName ?? displayAptCode;
+  const activeBlockAudience = activeBlock === 'B' ? 'Блок B' : activeBlock === 'A' ? 'Блок A' : null;
   const unreadCount = announcements.filter(
     (a) =>
       a.status === 'Опубликовано' &&
-      (a.audience === 'Все жильцы' || a.audience === activeBlockAudience) &&
+      (a.audience === 'Все жильцы' || (activeBlockAudience !== null && a.audience === activeBlockAudience)) &&
       !a.readByResident
   ).length;
 
@@ -85,8 +100,8 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
                   <bdi dir="ltr">{t.common.complexShort}</bdi>
                 </div>
                 <div className="text-[11px] text-on-surface-muted tabular-nums truncate">
-                  {t.common.aptShort} <bdi dir="ltr">{activeApartmentId}</bdi> ·{' '}
-                  {activeApartmentId.startsWith('B-') ? t.common.blockB : t.common.blockA}
+                  {t.common.aptShort} <bdi dir="ltr">{displayAptCode}</bdi>
+                  {activeBlock ? ` · ${activeBlock === 'B' ? t.common.blockB : t.common.blockA}` : ''}
                 </div>
               </div>
             </button>

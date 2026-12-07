@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import { AlertCircle, ArrowRight, FileText, Megaphone } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
+import { formatApartmentCode } from '../../utils/formatters';
 
 const ANNOUNCEMENT_CATEGORIES = ['Лифт', 'Бассейн', 'Собрания', 'Электричество'] as const;
 
 export function ResidentAnnouncements() {
   const {
+    authUser,
     announcements,
     apartments,
     activeApartmentId,
@@ -16,15 +18,32 @@ export function ResidentAnnouncements() {
 
   const { t, format, formatDate, tDomain, localizeAnn } = useTranslation();
 
-  const apt = apartments.find((a) => a.id === activeApartmentId) ?? apartments[0];
+  const activeAptLink =
+    authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
+    authUser?.apartments[0] ??
+    null;
+  const demoApt = !authUser
+    ? (apartments.find((a) => a.id === activeApartmentId) ?? apartments[0])
+    : null;
+  const displayBlock = authUser ? (activeAptLink?.block ?? null) : (demoApt?.block ?? 'A');
+  const displayAptCode =
+    formatApartmentCode(
+      activeAptLink?.apartmentId ?? (authUser ? activeApartmentId : demoApt?.id),
+      displayBlock,
+      activeAptLink?.unitNumber ?? null
+    ) || '—';
   const [category, setCategory] = useState('Все');
 
   const visibleAnnouncements = useMemo(() => {
     return announcements
       .filter((a) => a.status === 'Опубликовано')
-      .filter((a) => a.audience === 'Все жильцы' || a.audience === `Блок ${apt.block}`)
+      .filter(
+        (a) =>
+          a.audience === 'Все жильцы' ||
+          (displayBlock ? a.audience === `Блок ${displayBlock}` : false)
+      )
       .filter((a) => (category === 'Все' ? true : a.category === category));
-  }, [announcements, apt.block, category]);
+  }, [announcements, displayBlock, category]);
 
   const categories = ['Все', ...ANNOUNCEMENT_CATEGORIES] as const;
 
@@ -35,8 +54,10 @@ export function ResidentAnnouncements() {
           <h1 className="abr1-page-title font-bold text-primary break-words">{t.announcements.title}</h1>
           <p className="text-xs text-on-surface-muted mt-0.5">
             {format(t.announcements.subtitle, {
-              apt: apt.id,
-              audience: tDomain('announcementAudience', `Блок ${apt.block}`),
+              apt: displayAptCode,
+              audience: displayBlock
+                ? tDomain('announcementAudience', `Блок ${displayBlock}`)
+                : tDomain('announcementAudience', 'Все жильцы'),
             })}
           </p>
         </div>

@@ -3,6 +3,8 @@ import {
   AlertCircle,
   Check,
   Copy,
+  Edit3,
+  History,
   KeyRound,
   Link2,
   Loader2,
@@ -28,13 +30,16 @@ import {
   setAdminPersonRoles,
   setAdminPersonStatus,
   unlinkAdminPersonApartment,
+  updateAdminPersonApartment,
   type AdminActionTokenResult,
   type AdminApartmentOption,
+  type AdminPersonApartmentLink,
   type AdminPersonRecord,
   type AdminPersonStatus,
 } from '../../services/adminApi';
 import { useAbr1 } from '../../store/abr1Store';
 import type { ApartmentRelationshipType, LanguageCode, SystemRole } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 import { Modal } from '../common/Modal';
 
 const ALL_SYSTEM_ROLES: SystemRole[] = [
@@ -55,6 +60,12 @@ const ALL_RELATIONSHIP_TYPES: ApartmentRelationshipType[] = [
 
 const STAFF_ROLES: SystemRole[] = ['MANAGER', 'ACCOUNTANT', 'MAINTENANCE_STAFF'];
 
+function toDateInputValue(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(iso.trim());
+  return m ? m[1] : '';
+}
+
 export function ResidentsManagement() {
   const {
     handleApiUnauthorized,
@@ -62,7 +73,7 @@ export function ResidentsManagement() {
     setManagementRoute,
     showToast,
   } = useAbr1();
-  const { t, format, formatDateTime, formatNumber } = useTranslation();
+  const { t, format, formatDate, formatDateTime, formatNumber } = useTranslation();
 
   const [people, setPeople] = useState<AdminPersonRecord[]>([]);
   const [apartments, setApartments] = useState<AdminApartmentOption[]>([]);
@@ -88,6 +99,16 @@ export function ResidentsManagement() {
   const [linkSaving, setLinkSaving] = useState(false);
   const [apartmentActionKey, setApartmentActionKey] = useState<string | null>(null);
   const [apartmentsError, setApartmentsError] = useState<string | null>(null);
+
+  // Edit relationship modal state
+  const [editingLink, setEditingLink] = useState<AdminPersonApartmentLink | null>(null);
+  const [editRelType, setEditRelType] = useState<ApartmentRelationshipType>('owner');
+  const [editRelPrimary, setEditRelPrimary] = useState(false);
+  const [editRelFinance, setEditRelFinance] = useState(false);
+  const [editRelValidFrom, setEditRelValidFrom] = useState('');
+  const [editRelValidTo, setEditRelValidTo] = useState('');
+  const [editRelSaving, setEditRelSaving] = useState(false);
+  const [editRelError, setEditRelError] = useState<string | null>(null);
 
   // Security / token state
   const [securityBusy, setSecurityBusy] = useState<string | null>(null);
@@ -211,7 +232,16 @@ export function ResidentsManagement() {
           (p.email ?? '').toLowerCase().includes(q) ||
           (p.phone ?? '').toLowerCase().includes(q) ||
           p.personId.toLowerCase().includes(q) ||
-          p.apartments.some((a) => a.apartmentId.toLowerCase().includes(q))
+          p.apartments.some(
+            (a) =>
+              a.apartmentId.toLowerCase().includes(q) ||
+              formatApartmentCode(a.apartmentId, a.block, a.unitNumber).toLowerCase().includes(q)
+          ) ||
+          (p.apartmentHistory ?? []).some(
+            (a) =>
+              a.apartmentId.toLowerCase().includes(q) ||
+              formatApartmentCode(a.apartmentId, a.block, a.unitNumber).toLowerCase().includes(q)
+          )
         );
       });
   }, [people, roleFilter, statusFilter, search]);
@@ -317,6 +347,48 @@ export function ResidentsManagement() {
     }
   };
 
+  const openEditLinkModal = (link: AdminPersonApartmentLink) => {
+    setEditRelError(null);
+    setEditingLink(link);
+    setEditRelType(link.relationshipType);
+    setEditRelPrimary(link.isPrimaryContact);
+    setEditRelFinance(link.canViewFinances);
+    setEditRelValidFrom(toDateInputValue(link.validFrom));
+    setEditRelValidTo(toDateInputValue(link.validTo));
+  };
+
+  const handleSaveEditLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePerson || !editingLink) return;
+
+    setEditRelSaving(true);
+    setEditRelError(null);
+    try {
+      const res = await updateAdminPersonApartment(activePerson.personId, editingLink.relationshipId, {
+        relationshipType: editRelType,
+        isPrimaryContact: editRelPrimary,
+        canViewFinances: editRelFinance,
+        validFrom: editRelValidFrom || undefined,
+        validTo: editRelValidTo.trim() ? editRelValidTo.trim() : null,
+      });
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setEditRelError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      setEditingLink(null);
+      showToast(t.management.residents.relSavedToast);
+      await loadDirectory({ silent: true, selectPersonId: activePerson.personId });
+    } catch {
+      setEditRelError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setEditRelSaving(false);
+    }
+  };
+
   const handleUnlinkApartment = async (relationshipId: string) => {
     if (!activePerson) return;
     setApartmentActionKey(`unlink:${relationshipId}`);
@@ -340,7 +412,11 @@ export function ResidentsManagement() {
     }
   };
 
-  const handleToggleFinance = async (apartmentId: string, nextCanViewFinances: boolean) => {
+  const handleToggleFinance = async (
+    apartmentId: string,
+    nextCanViewFinances: boolean,
+    relationshipId?: string
+  ) => {
     if (!activePerson) return;
     setApartmentActionKey(`fin:${apartmentId}`);
     setApartmentsError(null);
@@ -348,7 +424,8 @@ export function ResidentsManagement() {
       const res = await setAdminFinanceAccess(
         apartmentId,
         activePerson.personId,
-        nextCanViewFinances
+        nextCanViewFinances,
+        relationshipId
       );
       if (!res.ok) {
         if (res.status === 401) {
@@ -715,7 +792,9 @@ export function ResidentsManagement() {
             {filtered.map((p) => {
               const aptText =
                 p.apartments.length > 0
-                  ? p.apartments.map((a) => a.apartmentId).join(', ')
+                  ? p.apartments
+                      .map((a) => formatApartmentCode(a.apartmentId, a.block, a.unitNumber))
+                      .join(', ')
                   : t.management.residents.noApartments;
               const isSelected = activePerson?.personId === p.personId;
               return (
@@ -861,6 +940,11 @@ export function ResidentsManagement() {
                     {activePerson.apartments.map((link) => {
                       const finBusy = apartmentActionKey === `fin:${link.apartmentId}`;
                       const unlinkBusy = apartmentActionKey === `unlink:${link.relationshipId}`;
+                      const displayCode = formatApartmentCode(
+                        link.apartmentId,
+                        link.block,
+                        link.unitNumber
+                      );
                       return (
                         <div
                           key={link.relationshipId}
@@ -876,7 +960,7 @@ export function ResidentsManagement() {
                               }}
                               className="text-xs font-bold text-secondary hover:underline cursor-pointer tabular-nums"
                             >
-                              <bdi dir="ltr">{link.apartmentId}</bdi>
+                              <bdi dir="ltr">{displayCode}</bdi>
                             </button>
                             <span className="text-[11px] text-on-surface-muted break-words">
                               {t.management.residents.relationshipLabels[link.relationshipType]}
@@ -890,13 +974,25 @@ export function ResidentsManagement() {
                             {link.canViewFinances
                               ? t.management.residents.financeAllowed
                               : t.management.residents.financeRestricted}
+                            {link.validFrom && (
+                              <>
+                                {' · '}
+                                {format(t.management.residents.sinceLabel, {
+                                  date: formatDate(link.validFrom),
+                                })}
+                              </>
+                            )}
                           </div>
 
                           <div className="flex flex-wrap gap-2 pt-1">
                             <button
                               type="button"
                               onClick={() =>
-                                void handleToggleFinance(link.apartmentId, !link.canViewFinances)
+                                void handleToggleFinance(
+                                  link.apartmentId,
+                                  !link.canViewFinances,
+                                  link.relationshipId
+                                )
                               }
                               disabled={Boolean(apartmentActionKey)}
                               className="flex-1 min-w-[120px] px-3 py-2 rounded-xl border border-outline bg-surface-card hover:bg-accent-surface text-[11px] font-semibold text-primary cursor-pointer disabled:opacity-50 min-h-[44px]"
@@ -905,6 +1001,16 @@ export function ResidentsManagement() {
                               {finBusy
                                 ? t.management.residents.savingLabel
                                 : t.management.residents.toggleFinanceBtn}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditLinkModal(link)}
+                              disabled={Boolean(apartmentActionKey)}
+                              className="px-3 py-2 rounded-xl border border-outline bg-surface-card hover:bg-accent-surface text-[11px] font-semibold text-primary inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 min-h-[44px]"
+                              data-testid={`edit-rel-${link.apartmentId}`}
+                            >
+                              <Edit3 className="w-3.5 h-3.5 shrink-0" />
+                              <span>{t.management.residents.editRelBtn}</span>
                             </button>
                             <button
                               type="button"
@@ -956,7 +1062,7 @@ export function ResidentsManagement() {
                     >
                       {apartments.map((a) => (
                         <option key={a.apartmentId} value={a.apartmentId}>
-                          {a.apartmentId}
+                          {formatApartmentCode(a.apartmentId, a.block, a.unitNumber)}
                           {a.layout ? ` (${a.layout})` : ''}
                         </option>
                       ))}
@@ -1011,6 +1117,48 @@ export function ResidentsManagement() {
                       : t.management.residents.linkApartmentBtn}
                   </button>
                 </form>
+              </div>
+
+              {/* Relationship History Section */}
+              <div
+                className="pt-4 border-t border-outline space-y-2.5 min-w-0"
+                data-testid="inspector-apartment-history"
+              >
+                <div className="text-xs font-bold text-primary flex items-center gap-1.5">
+                  <History className="w-3.5 h-3.5 text-secondary shrink-0" />
+                  <span>{t.management.residents.historyTitle}</span>
+                </div>
+                {(activePerson.apartmentHistory ?? []).length === 0 ? (
+                  <p className="text-xs text-on-surface-muted">{t.management.residents.historyEmpty}</p>
+                ) : (
+                  <div className="space-y-2">
+                    {(activePerson.apartmentHistory ?? []).map((hist) => (
+                      <div
+                        key={hist.relationshipId}
+                        className="p-2.5 rounded-xl border border-outline bg-surface text-[11px] flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-bold text-primary tabular-nums">
+                            <bdi dir="ltr">
+                              {formatApartmentCode(hist.apartmentId, hist.block, hist.unitNumber)}
+                            </bdi>
+                          </span>
+                          <span className="text-on-surface-muted">
+                            · {t.management.residents.relationshipLabels[hist.relationshipType]}
+                          </span>
+                        </div>
+                        <span className="text-on-surface-muted tabular-nums">
+                          {format(t.management.residents.periodRange, {
+                            from: formatDate(hist.validFrom),
+                            to: hist.validTo
+                              ? formatDate(hist.validTo)
+                              : t.management.residents.endedLabel,
+                          })}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Security & Tokens Section */}
@@ -1109,6 +1257,125 @@ export function ResidentsManagement() {
           )}
         </div>
       )}
+
+      {/* Edit Relationship Modal */}
+      <Modal
+        open={Boolean(editingLink)}
+        onClose={() => {
+          if (!editRelSaving) setEditingLink(null);
+        }}
+        title={format(t.management.residents.editRelModalTitle, {
+          apt: editingLink
+            ? formatApartmentCode(editingLink.apartmentId, editingLink.block, editingLink.unitNumber)
+            : '',
+        })}
+      >
+        {editingLink && (
+          <form onSubmit={handleSaveEditLink} className="space-y-4">
+            {editRelError && (
+              <div
+                className="p-3 rounded-xl bg-danger-surface text-danger text-xs break-words"
+                role="alert"
+              >
+                {editRelError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-on-surface mb-1">
+                {t.management.residents.relationshipTypeLabel}
+              </label>
+              <select
+                value={editRelType}
+                onChange={(e) => {
+                  setEditRelError(null);
+                  setEditRelType(e.target.value as ApartmentRelationshipType);
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+              >
+                {ALL_RELATIONSHIP_TYPES.map((rt) => (
+                  <option key={rt} value={rt}>
+                    {t.management.residents.relationshipLabels[rt]}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.residents.validFromLabel}
+                </label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={editRelValidFrom}
+                  onChange={(e) => {
+                    setEditRelError(null);
+                    setEditRelValidFrom(e.target.value);
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.residents.validToLabel}
+                </label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={editRelValidTo}
+                  onChange={(e) => {
+                    setEditRelError(null);
+                    setEditRelValidTo(e.target.value);
+                  }}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-4 text-xs">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editRelPrimary}
+                  onChange={(e) => setEditRelPrimary(e.target.checked)}
+                  className="w-4 h-4 accent-primary"
+                />
+                <span>{t.management.residents.primaryContactLabel}</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editRelFinance}
+                  onChange={(e) => setEditRelFinance(e.target.checked)}
+                  className="w-4 h-4 accent-primary"
+                />
+                <span>{t.management.residents.financeAccessLabel}</span>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingLink(null)}
+                disabled={editRelSaving}
+                className="px-4 py-2.5 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary cursor-pointer"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={editRelSaving}
+                className="px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-60 inline-flex items-center gap-2"
+              >
+                {editRelSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+                {t.common.save}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Create User Modal */}
       <Modal
@@ -1249,7 +1516,7 @@ export function ResidentsManagement() {
                   >
                     {apartments.map((a) => (
                       <option key={a.apartmentId} value={a.apartmentId}>
-                        {a.apartmentId}
+                        {formatApartmentCode(a.apartmentId, a.block, a.unitNumber)}
                         {a.layout ? ` (${a.layout})` : ''}
                       </option>
                     ))}

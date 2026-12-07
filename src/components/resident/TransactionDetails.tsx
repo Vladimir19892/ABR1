@@ -4,6 +4,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { getFinanceTransactionDetail } from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
 import type { FinanceTransactionDetailResponse } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 import { Modal } from '../common/Modal';
 
 export function TransactionDetails() {
@@ -252,7 +253,15 @@ export function TransactionDetails() {
             <div>
               <dt className="text-xs text-on-surface-muted">{t.transactionDetails.apartmentLabel}</dt>
               <dd className="font-semibold text-primary mt-0.5 tabular-nums">
-                <bdi dir="ltr">{detail.apartmentId ?? t.common.all}</bdi>
+                <bdi dir="ltr">
+                  {detail.apartmentId
+                    ? formatApartmentCode(
+                        detail.apartmentId,
+                        detail.block === 'A' || detail.block === 'B' ? detail.block : null,
+                        'unitNumber' in detail ? detail.unitNumber : null
+                      )
+                    : t.common.all}
+                </bdi>
               </dd>
             </div>
             <div>
@@ -461,7 +470,9 @@ export function TransactionDetails() {
                 <div className="flex justify-between gap-2">
                   <span className="text-on-surface-muted">{t.transactionDetails.apartmentLabel}</span>
                   <span className="font-semibold text-primary tabular-nums">
-                    <bdi dir="ltr">{detail.apartmentId}</bdi>
+                    <bdi dir="ltr">
+                      {formatApartmentCode(detail.apartmentId, detail.block, detail.unitNumber)}
+                    </bdi>
                   </span>
                 </div>
                 <div className="flex justify-between gap-2">
@@ -556,7 +567,9 @@ export function TransactionDetails() {
           <div>
             <dt className="text-xs text-on-surface-muted">{t.transactionDetails.apartmentLabel}</dt>
             <dd className="font-semibold text-primary mt-0.5 tabular-nums">
-              <bdi dir="ltr">{tx.apartmentId === 'Общий' ? t.common.all : tx.apartmentId}</bdi>
+              <bdi dir="ltr">
+                {tx.apartmentId === 'Общий' ? t.common.all : formatApartmentCode(tx.apartmentId)}
+              </bdi>
             </dd>
           </div>
           <div>
@@ -625,7 +638,7 @@ export function TransactionDetails() {
             <div className="flex justify-between gap-2">
               <span className="text-on-surface-muted">{t.transactionDetails.apartmentLabel}</span>
               <span className="font-semibold text-primary tabular-nums">
-                <bdi dir="ltr">{tx.apartmentId}</bdi>
+                <bdi dir="ltr">{formatApartmentCode(tx.apartmentId)}</bdi>
               </span>
             </div>
             <div className="flex justify-between gap-2">

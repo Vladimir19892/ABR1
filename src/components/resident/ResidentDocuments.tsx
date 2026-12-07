@@ -2,11 +2,13 @@ import { useMemo, useState } from 'react';
 import { ArrowRight, FileText, Search } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
+import { formatApartmentCode } from '../../utils/formatters';
 
 const DOC_CATEGORIES = ['Правила', 'Протоколы', 'Решения', 'Финансы', 'Официальные', 'Бланки'] as const;
 
 export function ResidentDocuments() {
   const {
+    authUser,
     documents,
     apartments,
     activeApartmentId,
@@ -16,7 +18,20 @@ export function ResidentDocuments() {
 
   const { t, format, formatDate, tDomain, localizeDoc } = useTranslation();
 
-  const apt = apartments.find((a) => a.id === activeApartmentId) ?? apartments[0];
+  const activeAptRel =
+    authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
+    authUser?.apartments[0] ??
+    null;
+  const demoApt = !authUser
+    ? (apartments.find((a) => a.id === activeApartmentId) ?? apartments[0])
+    : null;
+  const displayBlock = authUser ? (activeAptRel?.block ?? null) : (demoApt?.block ?? 'A');
+  const displayAptCode =
+    formatApartmentCode(
+      activeAptRel?.apartmentId ?? (authUser ? activeApartmentId : demoApt?.id),
+      displayBlock,
+      activeAptRel?.unitNumber ?? null
+    ) || '—';
   const [category, setCategory] = useState('Все');
   const [query, setQuery] = useState('');
 
@@ -26,7 +41,7 @@ export function ResidentDocuments() {
         (d) =>
           d.visibility === 'Все жильцы' ||
           d.visibility === 'Собственники' ||
-          d.visibility === `Блок ${apt.block}`
+          (displayBlock ? d.visibility === `Блок ${displayBlock}` : false)
       )
       .filter((d) => (category === 'Все' ? true : d.category === category))
       .filter((d) => {
@@ -40,7 +55,7 @@ export function ResidentDocuments() {
           d.summary.toLowerCase().includes(q)
         );
       });
-  }, [documents, apt.block, category, query, localizeDoc]);
+      }, [documents, displayBlock, category, query, localizeDoc]);
 
   const categories = ['Все', ...DOC_CATEGORIES] as const;
 
@@ -49,7 +64,7 @@ export function ResidentDocuments() {
       <div className="min-w-0">
         <h1 className="abr1-page-title font-bold text-primary break-words">{t.documents.title}</h1>
         <p className="text-xs text-on-surface-muted mt-0.5">
-          {format(t.documents.subtitle, { apt: apt.id })}
+          {format(t.documents.subtitle, { apt: displayAptCode })}
         </p>
       </div>
 

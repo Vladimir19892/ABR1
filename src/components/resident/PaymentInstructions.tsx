@@ -4,6 +4,7 @@ import { useTranslation } from '../../i18n/useTranslation';
 import { getPaymentInstructions } from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
 import type { FinancePaymentInstructionsResponse } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 
 export function PaymentInstructions() {
   const {
@@ -24,7 +25,9 @@ export function PaymentInstructions() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [restricted, setRestricted] = useState<boolean>(false);
 
-  const apt = apartments.find((a) => a.id === activeApartmentId) ?? apartments[0];
+  const demoApt = !authUser
+    ? (apartments.find((a) => a.id === activeApartmentId) ?? apartments[0])
+    : null;
 
   const loadInstructions = useCallback(async () => {
     if (!authUser) {
@@ -109,7 +112,16 @@ export function PaymentInstructions() {
     );
   }
 
-  const displayAptId = instructions?.apartmentId ?? (authUser ? activeApartmentId : apt.id);
+  const activeAptRel =
+    authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
+    authUser?.apartments[0] ??
+    null;
+  const displayAptId =
+    formatApartmentCode(
+      instructions?.apartmentId ?? activeAptRel?.apartmentId ?? (authUser ? activeApartmentId : demoApt?.id),
+      instructions?.block ?? activeAptRel?.block ?? demoApt?.block ?? null,
+      instructions?.unitNumber ?? activeAptRel?.unitNumber ?? null
+    ) || '—';
   const displayRecipient = instructions?.bankRecipient ?? settings.bankRecipient;
   const displayBankName = instructions?.bankName ?? settings.bankName;
   const displayIban = instructions ? instructions.bankIban : settings.bankIban;
@@ -249,7 +261,9 @@ export function PaymentInstructions() {
                   <bdi dir="ltr">
                     {instructions
                       ? formatMinorMoney(instructions.defaultAidatKurus, 'TRY')
-                      : formatMoney(apt.monthlyAidat)}
+                      : demoApt
+                      ? formatMoney(demoApt.monthlyAidat)
+                      : '—'}
                   </bdi>
                 </div>
               </div>

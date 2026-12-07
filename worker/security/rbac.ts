@@ -12,7 +12,10 @@ export interface AuthenticatedApartmentAccess {
   apartmentId: string;
   block: 'A' | 'B';
   unitNumber: number;
+  floor: number | null;
+  layout: string | null;
   relationshipType: ApartmentRelationshipType;
+  isPrimary: boolean;
   isPrimaryContact: boolean;
   canViewFinances: boolean;
   validFrom: string;
@@ -70,6 +73,8 @@ export async function loadActorByPersonId(
          pa.apartment_id,
          a.block,
          a.unit_number,
+         a.floor,
+         a.layout,
          pa.relationship_type,
          pa.is_primary_contact,
          pa.can_view_finances,
@@ -78,7 +83,7 @@ export async function loadActorByPersonId(
        FROM person_apartments pa
        INNER JOIN apartments a ON a.id = pa.apartment_id
        WHERE pa.person_id = ? AND pa.is_active = 1
-       ORDER BY a.block ASC, a.unit_number ASC`
+       ORDER BY pa.is_primary_contact DESC, a.block ASC, a.unit_number ASC`
     )
       .bind(personId)
       .all<{
@@ -86,6 +91,8 @@ export async function loadActorByPersonId(
         apartment_id: string;
         block: 'A' | 'B';
         unit_number: number;
+        floor: number | null;
+        layout: string | null;
         relationship_type: ApartmentRelationshipType;
         is_primary_contact: number;
         can_view_finances: number;
@@ -102,8 +109,11 @@ export async function loadActorByPersonId(
       relationshipId: row.relationship_id,
       apartmentId: row.apartment_id,
       block: row.block,
-      unitNumber: row.unit_number,
+      unitNumber: Number(row.unit_number),
+      floor: row.floor !== null && row.floor !== undefined ? Number(row.floor) : null,
+      layout: row.layout ?? null,
       relationshipType: row.relationship_type,
+      isPrimary: row.is_primary_contact === 1,
       isPrimaryContact: row.is_primary_contact === 1,
       canViewFinances: row.can_view_finances === 1,
       validFrom: row.valid_from,

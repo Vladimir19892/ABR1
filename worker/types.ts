@@ -19,6 +19,17 @@ export type ApartmentRelationshipType =
   | 'family_member'
   | 'authorized_representative';
 
+export const APARTMENT_OCCUPANCY_STATUSES = [
+  'unknown',
+  'vacant',
+  'owner_occupied',
+  'rented',
+  'temporarily_unoccupied',
+  'under_renovation',
+] as const;
+
+export type ApartmentOccupancyStatus = (typeof APARTMENT_OCCUPANCY_STATUSES)[number];
+
 export interface Env {
   ASSETS: Fetcher;
   DB: D1Database;

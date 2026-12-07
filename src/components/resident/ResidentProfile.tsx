@@ -12,7 +12,7 @@ import { SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../i18n/translations';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
 import { LanguageCode, NotificationPrefs } from '../../types/abr1';
-import { getInitials } from '../../utils/formatters';
+import { formatApartmentCode, getInitials } from '../../utils/formatters';
 import { Modal } from '../common/Modal';
 
 export function ResidentProfile() {
@@ -33,8 +33,22 @@ export function ResidentProfile() {
 
   const { t, lang, setLanguage, format, formatNumber, tDomain } = useTranslation();
 
-  const activeAptRel = authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ?? null;
-  const apt = apartments.find((a) => a.id === activeApartmentId) ?? apartments[0];
+  const activeAptRel =
+    authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
+    authUser?.apartments[0] ??
+    null;
+  const demoApt = !authUser
+    ? (apartments.find((a) => a.id === activeApartmentId) ?? apartments[0])
+    : null;
+  const displayAptCode =
+    formatApartmentCode(
+      activeAptRel?.apartmentId ?? (authUser ? activeApartmentId : demoApt?.id),
+      activeAptRel?.block ?? demoApt?.block ?? null,
+      activeAptRel?.unitNumber ?? null
+    ) || '—';
+  const displayBlock = authUser ? (activeAptRel?.block ?? null) : (demoApt?.block ?? 'A');
+  const displayFloor = authUser ? (activeAptRel?.floor ?? null) : (demoApt?.floor ?? null);
+  const displayLayout = authUser ? (activeAptRel?.layout ?? null) : (demoApt?.layout ?? null);
 
   const displayName = authUser?.legalOriginalName ?? '';
   const displayEmail = authUser?.email ?? '';
@@ -122,7 +136,7 @@ export function ResidentProfile() {
       <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 min-w-0">
         <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
           <div className="w-14 h-14 rounded-full bg-primary text-on-primary text-lg font-bold flex items-center justify-center shrink-0">
-            {getInitials(displayName || apt.id)}
+            {getInitials(displayName || displayAptCode)}
           </div>
           <div className="min-w-0 flex-1">
             <h2 className="text-lg font-bold text-primary break-words">{displayName}</h2>
@@ -164,22 +178,24 @@ export function ResidentProfile() {
           <div>
             <dt className="text-on-surface-muted">{t.profile.aptNumber}</dt>
             <dd className="font-bold text-primary mt-0.5 tabular-nums">
-              <bdi dir="ltr">{apt.id}</bdi>
+              <bdi dir="ltr">{displayAptCode}</bdi>
             </dd>
           </div>
           <div>
             <dt className="text-on-surface-muted">{t.profile.blockFloor}</dt>
             <dd className="font-semibold text-primary mt-0.5 tabular-nums">
-              {format(t.profile.blockFloorValue, {
-                block: apt.block,
-                floor: formatNumber(apt.floor),
-              })}
+              {displayBlock
+                ? format(t.profile.blockFloorValue, {
+                    block: displayBlock,
+                    floor: displayFloor !== null ? formatNumber(displayFloor) : '—',
+                  })
+                : '—'}
             </dd>
           </div>
           <div>
             <dt className="text-on-surface-muted">{t.profile.layoutLabel}</dt>
             <dd className="font-semibold text-primary mt-0.5">
-              <bdi dir="ltr">{apt.layout}</bdi>
+              <bdi dir="ltr">{displayLayout || '—'}</bdi>
             </dd>
           </div>
           <div>
@@ -400,7 +416,7 @@ export function ResidentProfile() {
       <Modal open={signOutOpen} onClose={() => setSignOutOpen(false)} title={t.profile.signOutModalTitle}>
         <div className="space-y-4">
           <p className="text-xs text-on-surface-muted">
-            {format(t.profile.signOutConfirmText, { apt: apt.id })}
+            {format(t.profile.signOutConfirmText, { apt: displayAptCode })}
           </p>
           <div className="flex flex-wrap gap-3">
             <button

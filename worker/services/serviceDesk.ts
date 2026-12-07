@@ -129,6 +129,8 @@ export interface RequestRow {
   cancelled_at: string | null;
   author_name?: string | null;
   assigned_name?: string | null;
+  apartment_block?: 'A' | 'B' | null;
+  apartment_unit_number?: number | null;
 }
 
 export interface RequestAccessResolution {
@@ -354,10 +356,13 @@ export async function loadRequestById(
     `SELECT
        r.*,
        author.legal_original_name AS author_name,
-       assignee.legal_original_name AS assigned_name
+       assignee.legal_original_name AS assigned_name,
+       apt.block AS apartment_block,
+       apt.unit_number AS apartment_unit_number
      FROM requests r
      INNER JOIN people author ON author.id = r.author_person_id
      LEFT JOIN people assignee ON assignee.id = r.assigned_person_id
+     LEFT JOIN apartments apt ON apt.id = r.apartment_id
      WHERE r.id = ?
      LIMIT 1`
   )
@@ -487,6 +492,11 @@ export function serializePrivateRequest(
     authorPersonId: row.author_person_id,
     authorName: row.author_name ?? null,
     apartmentId: row.apartment_id,
+    apartmentBlock: row.apartment_block ?? null,
+    apartmentUnitNumber:
+      row.apartment_unit_number !== undefined && row.apartment_unit_number !== null
+        ? Number(row.apartment_unit_number)
+        : null,
     scopeType: row.scope_type,
     block: row.block,
     locationArea: row.location_area,

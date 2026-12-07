@@ -9,7 +9,7 @@ import type {
   FinanceChargeKind,
   FinanceLedgerItem,
 } from '../../types/abr1';
-import { getAvailablePeriodKeys } from '../../utils/formatters';
+import { formatApartmentCode, getAvailablePeriodKeys } from '../../utils/formatters';
 import { AdaptiveDataView } from '../common/AdaptiveDataView';
 
 export function ManagementReports() {
@@ -155,7 +155,7 @@ export function ManagementReports() {
       if (reportType === 'apartments') {
         const header = t.management.reports.csvApartmentHeaders.map(escapeCsv);
         const rows = apiApts.map((a) => [
-          escapeCsv(a.apartmentId),
+          escapeCsv(formatApartmentCode(a.apartmentId, a.block, a.unitNumber)),
           escapeCsv(a.block),
           escapeCsv(a.ownerName || t.management.apartments.noLinkedOwner),
           escapeCsv(a.occupantName || '—'),
@@ -176,7 +176,15 @@ export function ManagementReports() {
         const rows = apiTxs.map((tx) => [
           escapeCsv(tx.code),
           escapeCsv(formatDate(tx.date)),
-          escapeCsv(tx.apartmentId ?? t.common.all),
+          escapeCsv(
+            tx.apartmentId
+              ? formatApartmentCode(
+                  tx.apartmentId,
+                  tx.block === 'A' || tx.block === 'B' ? tx.block : null,
+                  tx.unitNumber
+                )
+              : t.common.all
+          ),
           escapeCsv(t.management.finances[tx.kind === 'payment' ? 'typePayment' : tx.kind === 'expense' ? 'typeExpense' : tx.kind === 'additional' ? 'typeAdditional' : 'typeCharge']),
           escapeCsv(getApiTxCategoryLabel(tx)),
           escapeCsv(getApiTxLabel(tx)),
@@ -192,7 +200,7 @@ export function ManagementReports() {
     } else if (reportType === 'apartments') {
       const header = t.management.reports.csvApartmentHeaders.map(escapeCsv);
       const rows = scopedFallbackApts.map((a) => [
-        a.id,
+        escapeCsv(formatApartmentCode(a.id, a.block)),
         a.block,
         escapeCsv(a.ownerName),
         escapeCsv(tDomain('occupancy', a.occupancy)),
@@ -384,7 +392,7 @@ export function ManagementReports() {
                   key: 'apt',
                   header: t.management.reports.colApt,
                   cellClassName: 'font-bold text-primary tabular-nums',
-                  render: (a) => <bdi dir="ltr">{a.apartmentId}</bdi>,
+                  render: (a) => <bdi dir="ltr">{formatApartmentCode(a.apartmentId, a.block, a.unitNumber)}</bdi>,
                 },
                 {
                   key: 'owner',
@@ -422,7 +430,7 @@ export function ManagementReports() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="font-bold text-primary tabular-nums">
-                        <bdi dir="ltr">{a.apartmentId}</bdi>
+                        <bdi dir="ltr">{formatApartmentCode(a.apartmentId, a.block, a.unitNumber)}</bdi>
                       </span>
                       <span className="text-on-surface-muted"> · </span>
                       <span className="font-semibold text-primary break-words">
@@ -471,7 +479,17 @@ export function ManagementReports() {
                   key: 'object',
                   header: t.management.reports.colObject,
                   cellClassName: 'font-bold text-primary tabular-nums',
-                  render: (tx) => <bdi dir="ltr">{tx.apartmentId ?? t.common.all}</bdi>,
+                  render: (tx) => (
+                    <bdi dir="ltr">
+                      {tx.apartmentId
+                        ? formatApartmentCode(
+                            tx.apartmentId,
+                            tx.block === 'A' || tx.block === 'B' ? tx.block : null,
+                            tx.unitNumber
+                          )
+                        : t.common.all}
+                    </bdi>
+                  ),
                 },
                 {
                   key: 'operation',
@@ -527,7 +545,15 @@ export function ManagementReports() {
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="text-[11px] text-on-surface-muted tabular-nums">
                       <span className="font-bold text-primary">
-                        <bdi dir="ltr">{tx.apartmentId ?? t.common.all}</bdi>
+                        <bdi dir="ltr">
+                          {tx.apartmentId
+                            ? formatApartmentCode(
+                                tx.apartmentId,
+                                tx.block === 'A' || tx.block === 'B' ? tx.block : null,
+                                tx.unitNumber
+                              )
+                            : t.common.all}
+                        </bdi>
                       </span>{' '}
                       · {formatDate(tx.date)} · {t.management.finances.statusLabels[tx.status]}
                     </div>
@@ -562,7 +588,7 @@ export function ManagementReports() {
                 key: 'apt',
                 header: t.management.reports.colApt,
                 cellClassName: 'font-bold text-primary tabular-nums',
-                render: (a) => <bdi dir="ltr">{a.id}</bdi>,
+                render: (a) => <bdi dir="ltr">{formatApartmentCode(a.id, a.block)}</bdi>,
               },
               {
                 key: 'owner',
@@ -600,7 +626,7 @@ export function ManagementReports() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <span className="font-bold text-primary tabular-nums">
-                      <bdi dir="ltr">{a.id}</bdi>
+                      <bdi dir="ltr">{formatApartmentCode(a.id, a.block)}</bdi>
                     </span>
                     <span className="text-on-surface-muted"> · </span>
                     <span className="font-semibold text-primary break-words">{a.ownerName}</span>

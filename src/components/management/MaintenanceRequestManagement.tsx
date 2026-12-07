@@ -38,6 +38,7 @@ import {
   ServiceDeskUpdateType,
   ServiceDeskVisibilityScope,
 } from '../../types/abr1';
+import { formatApartmentCode } from '../../utils/formatters';
 import { ServiceDeskPriorityLabel, ServiceDeskStatusLabel } from '../common/StatusLabel';
 import { RequestAttachmentsPanel } from '../common/RequestAttachmentsPanel';
 
@@ -473,7 +474,10 @@ export function MaintenanceRequestManagement() {
                   <span>
                     {req.apartmentId ? (
                       <>
-                        {t.common.aptShort} <bdi dir="ltr">{req.apartmentId}</bdi>
+                        {t.common.aptShort}{' '}
+                        <bdi dir="ltr">
+                          {formatApartmentCode(req.apartmentId, req.apartmentBlock, req.apartmentUnitNumber)}
+                        </bdi>
                       </>
                     ) : (
                       t.serviceDesk.locations[req.locationArea]

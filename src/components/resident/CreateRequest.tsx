@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { formatApartmentCode } from '../../utils/formatters';
 import {
   AlertCircle,
   ArrowLeft,
@@ -102,9 +103,10 @@ export function CreateRequest() {
   const [submitting, setSubmitting] = useState(false);
   const [createdRequest, setCreatedRequest] = useState<ServiceDeskRequestItem | null>(null);
 
+  const selectedAptLink = linkedApartments.find((a) => a.apartmentId === apartmentId);
   const selectedLocationLabel =
     scopeType === 'apartment'
-      ? `${t.common.aptShort} ${apartmentId}`
+      ? `${t.common.aptShort} ${formatApartmentCode(apartmentId, selectedAptLink?.block, selectedAptLink?.unitNumber)}`
       : t.serviceDesk.locations[locationArea];
 
   const formatFileSize = (bytes: number): string => {
@@ -427,7 +429,7 @@ export function CreateRequest() {
               >
                 {linkedApartments.map((apt) => (
                   <option key={apt.apartmentId} value={apt.apartmentId}>
-                    {t.common.aptShort} {apt.apartmentId} ({apt.relationshipType})
+                    {t.common.aptShort} {formatApartmentCode(apt.apartmentId, apt.block, apt.unitNumber)} ({t.management.residents.relationshipLabels[apt.relationshipType]})
                   </option>
                 ))}
               </select>

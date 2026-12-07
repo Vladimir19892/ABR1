@@ -52,7 +52,7 @@ import {
   requestAccountRecovery,
 } from '../services/apiClient';
 import { listServiceDeskRequests } from '../services/serviceDeskApi';
-import { formatMonthYearForLocale, formatTRY, getNowFormatted, getTodayFormatted } from '../utils/formatters';
+import { formatApartmentCode, formatMonthYearForLocale, formatTRY, getNowFormatted, getTodayFormatted } from '../utils/formatters';
 
 interface PersistedState {
   apartments: Apartment[];
@@ -272,8 +272,10 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
   const [authRoute, setAuthRoute] = useState<AuthRoute>('login');
 
   const primaryApartment =
-    authUser?.apartments.find((a) => a.isPrimary) ?? authUser?.apartments[0] ?? null;
-  const activeApartmentId = primaryApartment?.apartmentId ?? 'A-8';
+    authUser?.apartments.find((a) => a.isPrimary || a.isPrimaryContact) ??
+    authUser?.apartments[0] ??
+    null;
+  const activeApartmentId = primaryApartment?.apartmentId ?? (authUser ? '' : 'A-8');
   const canAccessManagement = Boolean(
     authUser && authUser.roles.some((role) => MANAGEMENT_ROLES.includes(role))
   );
@@ -613,7 +615,10 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
         auditLog: [auditEntry, ...prev.auditLog],
       };
     });
-    showToast(interpolate(getDictionary(state.language).toasts.paymentRecorded, { apt: payload.apartmentId }));
+    const aptRel = authUser?.apartments.find((a) => a.apartmentId === payload.apartmentId);
+    showToast(interpolate(getDictionary(state.language).toasts.paymentRecorded, {
+      apt: formatApartmentCode(payload.apartmentId, aptRel?.block, aptRel?.unitNumber),
+    }));
   };
 
   const createMonthlyCharge = (payload: {
@@ -703,7 +708,10 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
         ...prev.auditLog,
       ],
     }));
-    showToast(interpolate(getDictionary(state.language).toasts.reminderSent, { apt: apartmentId }));
+    const aptRel = authUser?.apartments.find((a) => a.apartmentId === apartmentId);
+    showToast(interpolate(getDictionary(state.language).toasts.reminderSent, {
+      apt: formatApartmentCode(apartmentId, aptRel?.block, aptRel?.unitNumber),
+    }));
   };
 
   const createMaintenanceRequest = (payload: {
@@ -1086,7 +1094,10 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
       ...prev,
       apartments: prev.apartments.map((a) => (a.id === apartmentId ? { ...a, occupancy } : a)),
     }));
-    showToast(interpolate(getDictionary(state.language).toasts.apartmentUpdated, { apt: apartmentId }));
+    const aptRel = authUser?.apartments.find((a) => a.apartmentId === apartmentId);
+    showToast(interpolate(getDictionary(state.language).toasts.apartmentUpdated, {
+      apt: formatApartmentCode(apartmentId, aptRel?.block, aptRel?.unitNumber),
+    }));
   };
 
   const syncComplexSettings = useCallback((nextSettings: ComplexSettings) => {
