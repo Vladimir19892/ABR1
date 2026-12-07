@@ -58,9 +58,9 @@ export function ResidentLogin() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-surface flex flex-col lg:flex-row overflow-x-clip">
+    <div className="abr1-shell-min-h bg-surface flex flex-col lg:flex-row overflow-x-clip">
       {/* Left / Start architectural panel */}
-      <div className="relative lg:w-1/2 bg-primary text-on-primary flex flex-col justify-between abr1-auth-hero overflow-hidden min-h-[240px] lg:min-h-[100dvh]">
+      <div className="relative lg:w-1/2 bg-primary text-on-primary flex flex-col justify-between abr1-auth-hero overflow-hidden min-h-[240px]">
         <div className="absolute inset-0">
           <SafeImage
             src={RESORT_HERO}

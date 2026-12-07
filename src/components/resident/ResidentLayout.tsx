@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   Bell,
   Building2,
@@ -35,6 +35,13 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
   } = useAbr1();
 
   const { t, lang, setLanguage } = useTranslation();
+
+  useEffect(() => {
+    document.documentElement.dataset.abr1HasBottomNav = 'true';
+    return () => {
+      delete document.documentElement.dataset.abr1HasBottomNav;
+    };
+  }, []);
   const activeAptLink =
     authUser?.apartments.find((a) => a.apartmentId === activeApartmentId) ??
     authUser?.apartments[0] ??
@@ -84,7 +91,7 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
   ];
 
   return (
-    <div className="min-h-[100dvh] bg-surface text-on-surface flex flex-col min-w-0 overflow-x-clip">
+    <div className="abr1-shell-min-h bg-surface text-on-surface flex flex-col min-w-0 overflow-x-clip">
       {/* Top Header */}
       <header className="sticky top-0 z-30 abr1-header-bar bg-surface-card/95 backdrop-blur-sm border-b border-outline flex items-center">
         <div className="max-w-5xl w-full mx-auto h-14 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
@@ -207,7 +214,7 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-surface-card/98 backdrop-blur-sm border-t border-outline abr1-bottom-bar flex items-center justify-around gap-0.5"
+        className="lg:hidden z-30 bg-surface-card/98 backdrop-blur-sm border-t border-outline abr1-bottom-bar flex items-center justify-around gap-0.5"
         aria-label={t.nav.mobileMenuAria}
       >
         {navItems.map((item) => (

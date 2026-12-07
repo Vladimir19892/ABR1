@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
@@ -17,6 +18,10 @@ import { ResidentsManagement } from './ResidentsManagement';
 export function ManagementPortal() {
   const { managementRoute, authUser, hasServiceDeskAccess } = useAbr1();
   const { t } = useTranslation();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [managementRoute]);
 
   const isManager = Boolean(authUser?.roles.includes('MANAGER'));
   const isAccountant = Boolean(authUser?.roles.includes('ACCOUNTANT'));

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Lock } from 'lucide-react';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
@@ -20,6 +21,10 @@ import { TransactionDetails } from './TransactionDetails';
 export function ResidentPortal() {
   const { residentRoute, setResidentRoute, canViewActiveApartmentFinances } = useAbr1();
   const { t } = useTranslation();
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [residentRoute]);
 
   const renderFinanceRestricted = () => (
     <div className="bg-surface-card border border-outline rounded-2xl p-6 max-w-lg mx-auto text-center space-y-4">

@@ -313,9 +313,9 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="min-h-[100dvh] bg-surface text-on-surface flex min-w-0 overflow-x-clip">
+    <div className="abr1-shell-min-h bg-surface text-on-surface flex min-w-0 overflow-x-clip">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-60 bg-surface-card border-e border-outline shrink-0 sticky top-0 h-[100dvh] abr1-sidebar-desktop">
+      <aside className="hidden lg:block w-60 bg-surface-card border-e border-outline shrink-0 sticky top-0 abr1-sidebar-desktop">
         {sidebarContent(false)}
       </aside>
 

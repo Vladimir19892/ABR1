@@ -724,18 +724,18 @@ export function RequestAttachmentsPanel({
             </div>
 
             {previewModal.kind === 'image' ? (
-              <div className="max-h-[70dvh] overflow-auto rounded-xl bg-surface border border-outline flex items-center justify-center p-2">
+              <div className="min-h-0 flex-1 overflow-auto rounded-xl bg-surface border border-outline flex items-center justify-center p-2">
                 <img
                   src={previewModal.objectUrl}
                   alt={previewModal.attachment.originalFilename}
-                  className="max-h-[65dvh] max-w-full object-contain rounded-lg"
+                  className="max-h-full max-w-full object-contain rounded-lg"
                 />
               </div>
             ) : (
               <iframe
                 src={previewModal.objectUrl}
                 title={previewModal.attachment.originalFilename}
-                className="w-full h-[min(68dvh,560px)] rounded-xl border border-outline bg-surface"
+                className="w-full min-h-0 flex-1 h-[min(68dvh,560px)] rounded-xl border border-outline bg-surface"
               />
             )}
           </div>

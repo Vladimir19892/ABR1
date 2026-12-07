@@ -27,13 +27,28 @@
 }
 
 :root {
-  /* Single-source Safe Area tokens: native env() with optional runtime preview override */
-  --safe-top: max(env(safe-area-inset-top, 0px), var(--abr1-preview-safe-top, 0px));
-  --safe-right: max(env(safe-area-inset-right, 0px), var(--abr1-preview-safe-right, 0px));
-  --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--abr1-preview-safe-bottom, 0px));
-  --safe-left: max(env(safe-area-inset-left, 0px), var(--abr1-preview-safe-left, 0px));
-  --safe-inline-start: var(--safe-left);
-  --safe-inline-end: var(--safe-right);
+  /* Unified single-source Safe Area tokens (runtime env() + optional dev preview override) */
+  --abr1-safe-top: max(env(safe-area-inset-top, 0px), var(--abr1-preview-safe-top, 0px));
+  --abr1-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--abr1-preview-safe-bottom, 0px));
+  --abr1-safe-left: max(env(safe-area-inset-left, 0px), var(--abr1-preview-safe-left, 0px));
+  --abr1-safe-right: max(env(safe-area-inset-right, 0px), var(--abr1-preview-safe-right, 0px));
+  --abr1-safe-inline-start: var(--abr1-safe-left);
+  --abr1-safe-inline-end: var(--abr1-safe-right);
+
+  /* Canonical mobile bar geometry tokens */
+  --abr1-mobile-header-height: 56px;
+  --abr1-mobile-bottom-nav-height: 64px;
+  --abr1-mobile-content-gap: 16px;
+
+  /* Compatibility aliases */
+  --safe-top: var(--abr1-safe-top);
+  --safe-right: var(--abr1-safe-right);
+  --safe-bottom: var(--abr1-safe-bottom);
+  --safe-left: var(--abr1-safe-left);
+  --safe-inline-start: var(--abr1-safe-inline-start);
+  --safe-inline-end: var(--abr1-safe-inline-end);
+  --header-base-h: var(--abr1-mobile-header-height);
+  --bottom-nav-base-h: var(--abr1-mobile-bottom-nav-height);
 
   /* Unified fluid layout & spacing tokens */
   --page-gutter-x: clamp(0.75rem, 2.2vw, 1.5rem);
@@ -41,8 +56,6 @@
   --card-pad: clamp(0.875rem, 2vw, 1.5rem);
   --section-gap: clamp(1rem, 2vw, 1.5rem);
   --radius-card: 1rem;
-  --header-base-h: 3.5rem;
-  --bottom-nav-base-h: 3.75rem;
 
   /* Touch accessibility targets */
   --touch-min: 44px;
@@ -56,11 +69,28 @@
 }
 
 html[dir="rtl"] {
-  --safe-inline-start: var(--safe-right);
-  --safe-inline-end: var(--safe-left);
+  --abr1-safe-inline-start: var(--abr1-safe-right);
+  --abr1-safe-inline-end: var(--abr1-safe-left);
 }
 
 @layer base {
+  html {
+    scroll-padding-top: calc(var(--abr1-mobile-header-height) + var(--abr1-safe-top) + 12px);
+    scroll-padding-bottom: max(1.5rem, calc(var(--abr1-safe-bottom) + 1rem));
+  }
+
+  html[data-abr1-has-bottom-nav="true"] {
+    scroll-padding-bottom: calc(
+      var(--abr1-mobile-bottom-nav-height) + var(--abr1-safe-bottom) + var(--abr1-mobile-content-gap)
+    );
+  }
+
+  @media (min-width: 1024px) {
+    html[data-abr1-has-bottom-nav="true"] {
+      scroll-padding-bottom: max(1.5rem, calc(var(--abr1-safe-bottom) + 1rem));
+    }
+  }
+
   html, body {
     font-family: var(--font-body);
     color: var(--color-on-surface);
@@ -91,6 +121,11 @@ html[dir="rtl"] {
     font-family: inherit;
   }
 
+  input, textarea, select {
+    scroll-margin-top: calc(var(--abr1-mobile-header-height) + var(--abr1-safe-top) + 16px);
+    scroll-margin-bottom: calc(var(--abr1-safe-bottom) + 24px);
+  }
+
   :where(button, a, select, input, textarea, [tabindex]):focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
@@ -101,121 +136,163 @@ html[dir="rtl"] {
   font-variant-numeric: tabular-nums;
 }
 
+/* --- Cross-Browser Viewport Height Fallback (100vh -> 100dvh) --- */
+
+.abr1-shell-min-h {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
 /* --- Unified Adaptive Shell & Safe Area Surfaces --- */
 
 .abr1-header-bar {
-  min-height: calc(var(--header-base-h) + var(--safe-top));
-  padding-top: var(--safe-top);
-  padding-left: max(var(--page-gutter-x), var(--safe-left));
-  padding-right: max(var(--page-gutter-x), var(--safe-right));
+  box-sizing: border-box;
+  min-height: calc(var(--abr1-mobile-header-height) + var(--abr1-safe-top));
+  padding-block-start: var(--abr1-safe-top);
+  padding-inline-start: max(var(--page-gutter-x), var(--abr1-safe-inline-start));
+  padding-inline-end: max(var(--page-gutter-x), var(--abr1-safe-inline-end));
 }
 
 .abr1-resident-main {
-  padding-left: max(var(--page-gutter-x), var(--safe-left));
-  padding-right: max(var(--page-gutter-x), var(--safe-right));
-  padding-top: var(--page-gutter-y);
-  padding-bottom: calc(var(--bottom-nav-base-h) + var(--safe-bottom) + 1.25rem);
+  box-sizing: border-box;
+  padding-inline-start: max(var(--page-gutter-x), var(--abr1-safe-inline-start));
+  padding-inline-end: max(var(--page-gutter-x), var(--abr1-safe-inline-end));
+  padding-block-start: var(--page-gutter-y);
+  padding-block-end: calc(
+    var(--abr1-mobile-bottom-nav-height) + var(--abr1-safe-bottom) + var(--abr1-mobile-content-gap) + 0.25rem
+  );
+}
+
+html[data-abr1-kb-open="true"] .abr1-resident-main {
+  padding-block-end: max(1.25rem, calc(var(--abr1-safe-bottom) + 0.75rem));
 }
 
 @media (min-width: 1024px) {
   .abr1-resident-main {
-    padding-bottom: max(2.5rem, calc(var(--safe-bottom) + 1.5rem));
+    padding-block-end: max(2.5rem, calc(var(--abr1-safe-bottom) + 1.5rem));
   }
 }
 
 .abr1-management-main {
-  padding-left: max(var(--page-gutter-x), var(--safe-left));
-  padding-right: max(var(--page-gutter-x), var(--safe-right));
-  padding-top: var(--page-gutter-y);
-  padding-bottom: max(1.5rem, calc(var(--safe-bottom) + 1.25rem));
+  box-sizing: border-box;
+  padding-inline-start: max(var(--page-gutter-x), var(--abr1-safe-inline-start));
+  padding-inline-end: max(var(--page-gutter-x), var(--abr1-safe-inline-end));
+  padding-block-start: var(--page-gutter-y);
+  padding-block-end: max(1.5rem, calc(var(--abr1-safe-bottom) + 1.25rem));
 }
 
 .abr1-bottom-bar {
-  min-height: calc(var(--bottom-nav-base-h) + var(--safe-bottom));
-  padding-top: 0.375rem;
-  padding-bottom: max(0.375rem, var(--safe-bottom));
-  padding-left: max(0.375rem, var(--safe-left));
-  padding-right: max(0.375rem, var(--safe-right));
+  box-sizing: border-box;
+  position: fixed;
+  inset-block-end: 0;
+  inset-inline: 0;
+  min-height: calc(var(--abr1-mobile-bottom-nav-height) + var(--abr1-safe-bottom));
+  padding-block-start: 0.375rem;
+  padding-block-end: max(0.375rem, var(--abr1-safe-bottom));
+  padding-inline-start: max(0.375rem, var(--abr1-safe-inline-start));
+  padding-inline-end: max(0.375rem, var(--abr1-safe-inline-end));
+}
+
+html[data-abr1-kb-open="true"] .abr1-bottom-bar {
+  display: none;
 }
 
 .abr1-sidebar-desktop {
-  padding-top: var(--safe-top);
-  padding-bottom: var(--safe-bottom);
-  padding-inline-start: var(--safe-inline-start);
+  box-sizing: border-box;
+  height: 100vh;
+  height: 100dvh;
+  padding-block-start: var(--abr1-safe-top);
+  padding-block-end: var(--abr1-safe-bottom);
+  padding-inline-start: var(--abr1-safe-inline-start);
 }
 
 .abr1-drawer-header {
-  min-height: calc(var(--header-base-h) + var(--safe-top));
-  padding-top: var(--safe-top);
-  padding-inline-start: max(1rem, var(--safe-inline-start));
-  padding-inline-end: 0.75rem;
+  box-sizing: border-box;
+  min-height: calc(var(--abr1-mobile-header-height) + var(--abr1-safe-top));
+  padding-block-start: var(--abr1-safe-top);
+  padding-inline-start: max(1rem, var(--abr1-safe-inline-start));
+  padding-inline-end: max(0.75rem, var(--abr1-safe-inline-end));
 }
 
 .abr1-drawer-nav {
-  padding-inline-start: max(0.75rem, var(--safe-inline-start));
-  padding-inline-end: 0.75rem;
+  box-sizing: border-box;
+  padding-inline-start: max(0.75rem, var(--abr1-safe-inline-start));
+  padding-inline-end: max(0.75rem, var(--abr1-safe-inline-end));
 }
 
 .abr1-drawer-footer {
-  padding-inline-start: max(0.75rem, var(--safe-inline-start));
-  padding-inline-end: 0.75rem;
-  padding-bottom: max(0.75rem, var(--safe-bottom));
+  box-sizing: border-box;
+  padding-inline-start: max(0.75rem, var(--abr1-safe-inline-start));
+  padding-inline-end: max(0.75rem, var(--abr1-safe-inline-end));
+  padding-block-end: max(0.75rem, var(--abr1-safe-bottom));
 }
 
 .abr1-modal-backdrop {
-  padding:
-    max(0.75rem, calc(var(--safe-top) + 0.5rem))
-    max(0.75rem, calc(var(--safe-right) + 0.5rem))
-    max(0.75rem, calc(var(--safe-bottom) + 0.5rem))
-    max(0.75rem, calc(var(--safe-left) + 0.5rem));
+  box-sizing: border-box;
+  padding-block-start: max(0.75rem, calc(var(--abr1-safe-top) + 0.5rem));
+  padding-block-end: max(0.75rem, calc(var(--abr1-safe-bottom) + 0.5rem));
+  padding-inline-start: max(0.75rem, calc(var(--abr1-safe-inline-start) + 0.5rem));
+  padding-inline-end: max(0.75rem, calc(var(--abr1-safe-inline-end) + 0.5rem));
 }
 
 .abr1-modal-panel {
-  max-height: calc(100dvh - 1.5rem - var(--safe-top) - var(--safe-bottom));
+  box-sizing: border-box;
+  max-height: calc(100vh - 1.5rem - var(--abr1-safe-top) - var(--abr1-safe-bottom));
+  max-height: calc(min(100dvh, var(--abr1-visual-vh, 100dvh)) - 1.5rem - var(--abr1-safe-top) - var(--abr1-safe-bottom));
 }
 
 .abr1-auth-screen {
+  box-sizing: border-box;
+  min-height: 100vh;
   min-height: 100dvh;
-  padding-top: max(1rem, calc(var(--safe-top) + 0.75rem));
-  padding-right: max(1rem, calc(var(--safe-right) + 0.5rem));
-  padding-bottom: max(1rem, calc(var(--safe-bottom) + 0.75rem));
-  padding-left: max(1rem, calc(var(--safe-left) + 0.5rem));
+  padding-block-start: max(1rem, calc(var(--abr1-safe-top) + 0.75rem));
+  padding-block-end: max(1rem, calc(var(--abr1-safe-bottom) + 0.75rem));
+  padding-inline-start: max(1rem, calc(var(--abr1-safe-inline-start) + 0.5rem));
+  padding-inline-end: max(1rem, calc(var(--abr1-safe-inline-end) + 0.5rem));
 }
 
 .abr1-auth-hero {
-  padding-top: max(1.5rem, calc(var(--safe-top) + 1rem));
-  padding-inline-start: max(1.25rem, calc(var(--safe-inline-start) + 0.5rem));
-  padding-inline-end: max(1.25rem, calc(var(--safe-inline-end) + 0.5rem));
-  padding-bottom: 1.5rem;
+  box-sizing: border-box;
+  padding-block-start: max(1.5rem, calc(var(--abr1-safe-top) + 1rem));
+  padding-inline-start: max(1.25rem, calc(var(--abr1-safe-inline-start) + 0.5rem));
+  padding-inline-end: max(1.25rem, calc(var(--abr1-safe-inline-end) + 0.5rem));
+  padding-block-end: 1.5rem;
 }
 
 .abr1-auth-form-col {
-  padding-top: 1.25rem;
-  padding-inline-start: max(1rem, calc(var(--safe-inline-start) + 0.5rem));
-  padding-inline-end: max(1rem, calc(var(--safe-inline-end) + 0.5rem));
-  padding-bottom: max(1.5rem, calc(var(--safe-bottom) + 1rem));
+  box-sizing: border-box;
+  padding-block-start: 1.25rem;
+  padding-inline-start: max(1rem, calc(var(--abr1-safe-inline-start) + 0.5rem));
+  padding-inline-end: max(1rem, calc(var(--abr1-safe-inline-end) + 0.5rem));
+  padding-block-end: max(1.5rem, calc(var(--abr1-safe-bottom) + 1rem));
 }
 
 @media (min-width: 1024px) {
   .abr1-auth-hero {
-    padding-top: max(2.5rem, calc(var(--safe-top) + 1.5rem));
-    padding-bottom: max(2.5rem, calc(var(--safe-bottom) + 1.5rem));
+    min-height: 100vh;
+    min-height: 100dvh;
+    padding-block-start: max(2.5rem, calc(var(--abr1-safe-top) + 1.5rem));
+    padding-block-end: max(2.5rem, calc(var(--abr1-safe-bottom) + 1.5rem));
   }
 
   .abr1-auth-form-col {
-    padding-top: max(2.5rem, calc(var(--safe-top) + 1.5rem));
-    padding-bottom: max(2.5rem, calc(var(--safe-bottom) + 1.5rem));
+    padding-block-start: max(2.5rem, calc(var(--abr1-safe-top) + 1.5rem));
+    padding-block-end: max(2.5rem, calc(var(--abr1-safe-bottom) + 1.5rem));
   }
 }
 
 .abr1-toast {
-  bottom: calc(var(--bottom-nav-base-h) + var(--safe-bottom) + 0.75rem);
-  max-width: calc(100vw - 1.5rem - var(--safe-left) - var(--safe-right));
+  inset-block-end: max(1rem, calc(var(--abr1-safe-bottom) + 0.75rem));
+  max-width: calc(100vw - 1.5rem - var(--abr1-safe-left) - var(--abr1-safe-right));
+}
+
+html[data-abr1-has-bottom-nav="true"]:not([data-abr1-kb-open="true"]) .abr1-toast {
+  inset-block-end: calc(var(--abr1-mobile-bottom-nav-height) + var(--abr1-safe-bottom) + 0.75rem);
 }
 
 @media (min-width: 1024px) {
-  .abr1-toast {
-    bottom: max(1.5rem, calc(var(--safe-bottom) + 0.75rem));
+  html[data-abr1-has-bottom-nav="true"] .abr1-toast {
+    inset-block-end: max(1.5rem, calc(var(--abr1-safe-bottom) + 0.75rem));
   }
 }
 
@@ -281,6 +358,23 @@ html[dir="rtl"] {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.875rem;
   }
+}
+
+.abr1-safe-probe {
+  position: fixed;
+  visibility: hidden;
+  pointer-events: none;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  margin-top: var(--abr1-safe-top);
+  margin-bottom: var(--abr1-safe-bottom);
+}
+
+.abr1-safe-diag-panel {
+  margin-block-start: var(--abr1-safe-top);
+  margin-inline-end: var(--abr1-safe-inline-end);
 }
 
 @media (prefers-reduced-motion: reduce) {
