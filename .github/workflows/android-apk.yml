@@ -3,11 +3,6 @@ name: Build Android APK (Staging)
 
 on:
   workflow_dispatch:
-    inputs:
-      api_base_url:
-        description: 'Cloudflare Worker API base URL (/api/v1)'
-        required: false
-        default: 'https://abr1-portal-staging.bobgameak.workers.dev/api/v1'
   push:
     branches:
       - main
@@ -19,13 +14,17 @@ on:
       - 'android/**'
       - 'package.json'
       - 'package-lock.json'
+      - 'bun.lock'
       - '.github/workflows/android-apk.yml'
+
+permissions:
+  contents: read
 
 jobs:
   build-android-apk:
     name: Assemble Debug APK (Staging)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -42,7 +41,7 @@ jobs:
       - name: Build web bundle for Android Staging
         env:
           NODE_ENV: production
-          VITE_API_BASE_URL: ${{ github.event.inputs.api_base_url || 'https://abr1-portal-staging.bobgameak.workers.dev/api/v1' }}
+          VITE_API_BASE_URL: 'https://abr1-portal-staging.bobgameak.workers.dev/api/v1'
         run: npx vite build
 
       - name: Sync Capacitor Android project
@@ -55,7 +54,9 @@ jobs:
           java-version: '21'
 
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -66,6 +67,11 @@ jobs:
       - name: Build Android Debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
+
+      - name: Verify APK
+        run: |
+          test -f android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Prepare APK artifact
         run: cp android/app/build/outputs/apk/debug/app-debug.apk abr1-resident-staging-debug.apk
