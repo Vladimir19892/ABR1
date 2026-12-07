@@ -1,3 +1,4 @@
+
 name: Build Android APK (Staging)
 
 on:
@@ -17,6 +18,7 @@ on:
       - 'capacitor.config.json'
       - 'android/**'
       - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/android-apk.yml'
 
 jobs:
@@ -33,10 +35,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: 'npm'
 
       - name: Install npm dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm install --legacy-peer-deps
 
       - name: Build web bundle for Android Staging
         env:
