@@ -233,6 +233,14 @@ export const tr: TranslationDictionary = {
       step4Sub: 'Önceki tüm oturumlar kapatıldı. Artık yeni şifrenizle giriş yapabilirsiniz.',
       goLoginBtn: 'Giriş Ekranına Dön',
     },
+    stagingTest: {
+      badge: 'Staging Test Modu',
+      roleManager: 'Yönetici',
+      roleTenant: 'Kiracı / Sakin',
+      clearBtn: 'Temizle',
+      manualPasswordHint:
+        'Staging için e-posta doldurulur. Şifreyi manuel girin — giriş gerçek Staging API üzerinden yapılır.',
+    },
   },
 
   home: {

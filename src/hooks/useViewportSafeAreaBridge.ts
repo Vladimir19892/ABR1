@@ -81,7 +81,12 @@ export function useViewportSafeAreaBridge(): void {
         const vvHeight = window.visualViewport?.height ?? window.innerHeight;
         const rect = target.getBoundingClientRect();
         const safeTop = parseFloat(getComputedStyle(root).getPropertyValue('--abr1-safe-top')) || 0;
-        const headerClearance = 56 + safeTop + 12;
+        const stickyHeader = document.querySelector('header.abr1-header-bar');
+        const headerRect = stickyHeader instanceof HTMLElement ? stickyHeader.getBoundingClientRect() : null;
+        const headerClearance =
+          headerRect && headerRect.height > 0 && headerRect.bottom > 0
+            ? headerRect.bottom + 12
+            : safeTop + 12;
         if (rect.top < headerClearance || rect.bottom > vvHeight - 20) {
           target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         }

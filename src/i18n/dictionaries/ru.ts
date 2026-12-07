@@ -263,6 +263,14 @@ export const ru: TranslationDictionary = {
       step4Sub: 'Все старые сессии отозваны. Теперь вы можете войти с новым паролем.',
       goLoginBtn: 'Перейти ко входу',
     },
+    stagingTest: {
+      badge: 'Staging тест-режим',
+      roleManager: 'Управляющий (УК)',
+      roleTenant: 'Арендатор / жилец',
+      clearBtn: 'Сбросить',
+      manualPasswordHint:
+        'Email подставляется для Staging. Пароль введите вручную — вход выполняется через реальный сервер.',
+    },
   },
 
   home: {

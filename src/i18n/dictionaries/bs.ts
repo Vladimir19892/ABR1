@@ -248,6 +248,14 @@ export const bs: TranslationDictionary = {
       step4Sub: 'Sve prethodne sesije su opozvane. Sada se možete prijaviti s novom lozinkom.',
       goLoginBtn: 'Nazad na prijavu',
     },
+    stagingTest: {
+      badge: 'Staging testni način',
+      roleManager: 'Upravnik',
+      roleTenant: 'Stanar / zakupac',
+      clearBtn: 'Očisti',
+      manualPasswordHint:
+        'Email se popunjava za Staging. Lozinku unesite ručno — prijava ide preko stvarnog Staging API-ja.',
+    },
   },
 
   home: {

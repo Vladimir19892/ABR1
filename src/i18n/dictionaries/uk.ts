@@ -263,6 +263,14 @@ export const uk: TranslationDictionary = {
       step4Sub: 'Усі попередні сесії завершено. Тепер ви можете увійти з новим паролем.',
       goLoginBtn: 'Перейти до входу',
     },
+    stagingTest: {
+      badge: 'Staging тест-режим',
+      roleManager: 'Управитель (КК)',
+      roleTenant: 'Орендар / мешканець',
+      clearBtn: 'Очистити',
+      manualPasswordHint:
+        'Email підставляється для Staging. Пароль введіть вручну — вхід виконується через реальний сервер.',
+    },
   },
 
   home: {

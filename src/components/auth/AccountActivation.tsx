@@ -77,8 +77,8 @@ export function AccountActivation() {
   };
 
   return (
-    <div className="abr1-auth-screen bg-surface flex items-center justify-center overflow-x-clip">
-      <div className="w-full max-w-md min-w-0 bg-surface-card border border-outline rounded-2xl p-5 sm:p-7 shadow-sm text-start">
+    <div className="abr1-auth-screen bg-surface flex flex-col items-center overflow-x-clip">
+      <div className="w-full max-w-md min-w-0 my-auto bg-surface-card border border-outline rounded-2xl p-5 sm:p-7 shadow-sm text-start">
         <div className="flex items-center justify-between gap-3 mb-5">
           <button
             type="button"

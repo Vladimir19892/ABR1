@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { Eye, EyeOff, Globe, Lock, ShieldCheck, ArrowRight } from 'lucide-react';
 import { RESORT_HERO } from '../../data/seedData';
 import { SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../i18n/translations';
@@ -7,6 +7,16 @@ import { useAbr1 } from '../../store/abr1Store';
 import { LanguageCode } from '../../types/abr1';
 import { BrandMark } from '../common/BrandMark';
 import { SafeImage } from '../common/SafeImage';
+import type { StagingTestRole } from './StagingTestModePanel';
+
+const StagingTestModePanel =
+  import.meta.env.VITE_ABR1_STAGING_TEST_MODE === 'true'
+    ? lazy(() =>
+        import('./StagingTestModePanel').then((m) => ({
+          default: m.StagingTestModePanel,
+        }))
+      )
+    : null;
 
 type LoginErrorKey =
   | 'loginErrorEmpty'
@@ -22,6 +32,7 @@ export function ResidentLogin() {
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [remember, setRemember] = useState(true);
+  const [selectedTestRole, setSelectedTestRole] = useState<StagingTestRole | null>(null);
   const [errorKey, setErrorKey] = useState<LoginErrorKey | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -136,6 +147,27 @@ export function ResidentLogin() {
             <h2 className="text-xl font-bold text-primary">{t.auth.loginTitle}</h2>
             <p className="text-xs text-on-surface-muted mt-1">{t.auth.loginSub}</p>
 
+            {StagingTestModePanel && (
+              <Suspense fallback={null}>
+                <StagingTestModePanel
+                  selectedRole={selectedTestRole}
+                  onSelectRole={(role, email) => {
+                    setSelectedTestRole(role);
+                    setIdentifier(email);
+                    setPassword('');
+                    setErrorKey(null);
+                  }}
+                  onClear={() => {
+                    setSelectedTestRole(null);
+                    setIdentifier('');
+                    setPassword('');
+                    setErrorKey(null);
+                  }}
+                  disabled={submitting}
+                />
+              </Suspense>
+            )}
+
             {errorMessage && (
               <div
                 role="alert"
@@ -159,7 +191,12 @@ export function ResidentLogin() {
                   autoComplete="email"
                   dir="ltr"
                   value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
+                  onChange={(e) => {
+                    setIdentifier(e.target.value);
+                    if (selectedTestRole !== null) {
+                      setSelectedTestRole(null);
+                    }
+                  }}
                   placeholder={t.auth.identifierPlaceholder}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-left focus:outline-none focus:border-accent focus:bg-surface-card transition-colors"
                 />

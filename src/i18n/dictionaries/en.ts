@@ -233,6 +233,14 @@ export const en: TranslationDictionary = {
       step4Sub: 'All previous sessions were revoked. You can now sign in with your new password.',
       goLoginBtn: 'Back to Sign In',
     },
+    stagingTest: {
+      badge: 'Staging Test Mode',
+      roleManager: 'Manager',
+      roleTenant: 'Tenant / Resident',
+      clearBtn: 'Clear',
+      manualPasswordHint:
+        'Email is filled for Staging. Enter the password manually — sign-in uses the real Staging API.',
+    },
   },
 
   home: {

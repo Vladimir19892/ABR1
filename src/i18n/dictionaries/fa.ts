@@ -233,6 +233,14 @@ export const fa: TranslationDictionary = {
       step4Sub: 'تمام نشست‌های قبلی لغو شدند. اکنون می‌توانید با رمز عبور جدید وارد شوید.',
       goLoginBtn: 'بازگشت به صفحه ورود',
     },
+    stagingTest: {
+      badge: 'حالت آزمایشی Staging',
+      roleManager: 'مدیر مجموعه',
+      roleTenant: 'مستأجر / ساکن',
+      clearBtn: 'پاک کردن',
+      manualPasswordHint:
+        'ایمیل برای محیط Staging درج می‌شود. رمز عبور را دستی وارد کنید — ورود از طریق API واقعی Staging انجام می‌شود.',
+    },
   },
 
   home: {

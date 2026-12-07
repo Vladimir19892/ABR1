@@ -211,6 +211,13 @@ export interface TranslationDictionary {
       step4Sub: string;
       goLoginBtn: string;
     };
+    stagingTest: {
+      badge: string;
+      roleManager: string;
+      roleTenant: string;
+      clearBtn: string;
+      manualPasswordHint: string;
+    };
   };
 
   home: {
