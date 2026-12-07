@@ -27,11 +27,11 @@
 }
 
 :root {
-  /* Unified single-source Safe Area tokens (runtime env() + optional dev preview override) */
-  --abr1-safe-top: max(env(safe-area-inset-top, 0px), var(--abr1-preview-safe-top, 0px));
-  --abr1-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--abr1-preview-safe-bottom, 0px));
-  --abr1-safe-left: max(env(safe-area-inset-left, 0px), var(--abr1-preview-safe-left, 0px));
-  --abr1-safe-right: max(env(safe-area-inset-right, 0px), var(--abr1-preview-safe-right, 0px));
+  /* Unified single-source Safe Area tokens (runtime env() + native --safe-area-inset-* + optional dev preview override) */
+  --abr1-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), var(--abr1-preview-safe-top, 0px));
+  --abr1-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px), var(--abr1-preview-safe-bottom, 0px));
+  --abr1-safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px), var(--abr1-preview-safe-left, 0px));
+  --abr1-safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px), var(--abr1-preview-safe-right, 0px));
   --abr1-safe-inline-start: var(--abr1-safe-left);
   --abr1-safe-inline-end: var(--abr1-safe-right);
 

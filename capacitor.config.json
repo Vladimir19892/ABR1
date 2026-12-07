@@ -1,0 +1,26 @@
+{
+  "appId": "com.abr1.resident",
+  "appName": "ABR1 Resident",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": [
+      "abr1-portal-staging.bobgameak.workers.dev"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable"
+    },
+    "SafeArea": {
+      "statusBarStyle": "LIGHT",
+      "navigationBarStyle": "LIGHT",
+      "detectViewportFitCoverChanges": true,
+      "initialViewportFitCover": true
+    }
+  }
+}
