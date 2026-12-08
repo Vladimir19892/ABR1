@@ -240,6 +240,8 @@ export const tr: TranslationDictionary = {
       clearBtn: 'Temizle',
       manualPasswordHint:
         'Staging için e-posta doldurulur. Şifreyi manuel girin — giriş gerçek Staging API üzerinden yapılır.',
+      localCredentialsHint:
+        'E-posta ve şifre yerel Staging hata ayıklama derlemesinden doldurulur. Giriş gerçek Staging API üzerinden yapılır.',
     },
   },
 

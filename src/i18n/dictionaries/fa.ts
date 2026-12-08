@@ -240,6 +240,8 @@ export const fa: TranslationDictionary = {
       clearBtn: 'پاک کردن',
       manualPasswordHint:
         'ایمیل برای محیط Staging درج می‌شود. رمز عبور را دستی وارد کنید — ورود از طریق API واقعی Staging انجام می‌شود.',
+      localCredentialsHint:
+        'ایمیل و رمز عبور از نسخه محلی دیباگ Staging درج می‌شوند. ورود از طریق API واقعی Staging انجام می‌شود.',
     },
   },
 

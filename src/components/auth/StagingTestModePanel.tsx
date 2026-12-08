@@ -6,16 +6,37 @@ export type StagingTestRole = 'MANAGER' | 'TENANT_RESIDENT';
 interface StagingTestAccount {
   role: StagingTestRole;
   email: string;
+  password: string;
 }
 
+const LOCAL_CREDENTIALS_ENABLED =
+  import.meta.env.VITE_ABR1_STAGING_TEST_MODE === 'true' &&
+  import.meta.env.VITE_ABR1_LOCAL_TEST_CREDENTIALS === 'true';
+
 const STAGING_TEST_ACCOUNTS: readonly StagingTestAccount[] = [
-  { role: 'MANAGER', email: 'bobgameak@gmail.com' },
-  { role: 'TENANT_RESIDENT', email: 'volodya.litvinov.89@bk.ru' },
+  {
+    role: 'MANAGER',
+    email: LOCAL_CREDENTIALS_ENABLED
+      ? String(import.meta.env.VITE_ABR1_TEST_MANAGER_EMAIL ?? 'bobgameak@gmail.com')
+      : 'bobgameak@gmail.com',
+    password: LOCAL_CREDENTIALS_ENABLED
+      ? String(import.meta.env.VITE_ABR1_TEST_MANAGER_PASSWORD ?? '')
+      : '',
+  },
+  {
+    role: 'TENANT_RESIDENT',
+    email: LOCAL_CREDENTIALS_ENABLED
+      ? String(import.meta.env.VITE_ABR1_TEST_RESIDENT_EMAIL ?? 'volodya.litvinov.89@bk.ru')
+      : 'volodya.litvinov.89@bk.ru',
+    password: LOCAL_CREDENTIALS_ENABLED
+      ? String(import.meta.env.VITE_ABR1_TEST_RESIDENT_PASSWORD ?? '')
+      : '',
+  },
 ];
 
 interface StagingTestModePanelProps {
   selectedRole: StagingTestRole | null;
-  onSelectRole: (role: StagingTestRole, email: string) => void;
+  onSelectRole: (role: StagingTestRole, email: string, password: string) => void;
   onClear: () => void;
   disabled?: boolean;
 }
@@ -70,7 +91,7 @@ export function StagingTestModePanel({
               disabled={disabled}
               data-testid={`staging-role-${account.role}`}
               aria-pressed={isSelected}
-              onClick={() => onSelectRole(account.role, account.email)}
+              onClick={() => onSelectRole(account.role, account.email, account.password)}
               className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-start transition-colors cursor-pointer disabled:opacity-50 ${
                 isSelected
                   ? 'border-primary bg-primary text-on-primary shadow-xs'
@@ -94,7 +115,9 @@ export function StagingTestModePanel({
       </div>
 
       <p className="mt-2 text-[11px] text-on-surface-muted leading-snug">
-        {t.auth.stagingTest.manualPasswordHint}
+        {LOCAL_CREDENTIALS_ENABLED
+          ? t.auth.stagingTest.localCredentialsHint
+          : t.auth.stagingTest.manualPasswordHint}
       </p>
     </div>
   );

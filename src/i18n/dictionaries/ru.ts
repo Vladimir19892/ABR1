@@ -270,6 +270,8 @@ export const ru: TranslationDictionary = {
       clearBtn: 'Сбросить',
       manualPasswordHint:
         'Email подставляется для Staging. Пароль введите вручную — вход выполняется через реальный сервер.',
+      localCredentialsHint:
+        'Email и пароль подставляются из локальной debug-сборки для Staging. Вход выполняется через реальный Staging API.',
     },
   },
 

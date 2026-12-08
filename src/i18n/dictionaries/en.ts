@@ -237,9 +237,11 @@ export const en: TranslationDictionary = {
       badge: 'Staging Test Mode',
       roleManager: 'Manager',
       roleTenant: 'Tenant / Resident',
-      clearBtn: 'Clear',
+      clearBtn: 'Reset',
       manualPasswordHint:
         'Email is filled for Staging. Enter the password manually — sign-in uses the real Staging API.',
+      localCredentialsHint:
+        'Email and password are pre-filled from the local Staging debug build. Sign-in uses the real Staging API.',
     },
   },
 

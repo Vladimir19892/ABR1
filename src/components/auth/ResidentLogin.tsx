@@ -151,10 +151,10 @@ export function ResidentLogin() {
               <Suspense fallback={null}>
                 <StagingTestModePanel
                   selectedRole={selectedTestRole}
-                  onSelectRole={(role, email) => {
+                  onSelectRole={(role, email, nextPassword) => {
                     setSelectedTestRole(role);
                     setIdentifier(email);
-                    setPassword('');
+                    setPassword(nextPassword);
                     setErrorKey(null);
                   }}
                   onClear={() => {

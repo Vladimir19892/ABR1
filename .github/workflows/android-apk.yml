@@ -42,6 +42,7 @@ jobs:
         env:
           NODE_ENV: production
           VITE_API_BASE_URL: 'https://abr1-portal-staging.bobgameak.workers.dev/api/v1'
+          VITE_ABR1_STAGING_TEST_MODE: 'true'
         run: npx vite build
 
       - name: Sync Capacitor Android project

@@ -217,6 +217,7 @@ export interface TranslationDictionary {
       roleTenant: string;
       clearBtn: string;
       manualPasswordHint: string;
+      localCredentialsHint: string;
     };
   };
 

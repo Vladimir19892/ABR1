@@ -255,6 +255,8 @@ export const bs: TranslationDictionary = {
       clearBtn: 'Očisti',
       manualPasswordHint:
         'Email se popunjava za Staging. Lozinku unesite ručno — prijava ide preko stvarnog Staging API-ja.',
+      localCredentialsHint:
+        'Email i lozinka se popunjavaju iz lokalne Staging debug verzije. Prijava ide preko stvarnog Staging API-ja.',
     },
   },
 

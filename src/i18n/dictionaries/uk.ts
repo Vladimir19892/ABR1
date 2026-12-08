@@ -270,6 +270,8 @@ export const uk: TranslationDictionary = {
       clearBtn: 'Очистити',
       manualPasswordHint:
         'Email підставляється для Staging. Пароль введіть вручну — вхід виконується через реальний сервер.',
+      localCredentialsHint:
+        'Email і пароль підставляються з локальної debug-збірки для Staging. Вхід виконується через реальний Staging API.',
     },
   },
 
