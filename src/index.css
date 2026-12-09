@@ -34,6 +34,7 @@
   --abr1-safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px), var(--abr1-preview-safe-right, 0px));
   --abr1-safe-inline-start: var(--abr1-safe-left);
   --abr1-safe-inline-end: var(--abr1-safe-right);
+  --abr1-kb-safe-bottom: var(--abr1-safe-bottom);
 
   /* Canonical mobile bar geometry tokens */
   --abr1-mobile-header-height: 56px;
@@ -73,28 +74,37 @@ html[dir="rtl"] {
   --abr1-safe-inline-end: var(--abr1-safe-left);
 }
 
+html[data-abr1-kb-open="true"] {
+  --abr1-kb-safe-bottom: 0px;
+}
+
 @layer base {
   html {
+    min-height: 100%;
     scroll-padding-top: calc(var(--abr1-mobile-header-height) + var(--abr1-safe-top) + 12px);
-    scroll-padding-bottom: max(1.5rem, calc(var(--abr1-safe-bottom) + 1rem));
+    scroll-padding-bottom: max(1.5rem, calc(var(--abr1-kb-safe-bottom) + 1rem));
   }
 
   html[data-abr1-has-bottom-nav="true"] {
     scroll-padding-bottom: calc(
-      var(--abr1-mobile-bottom-nav-height) + var(--abr1-safe-bottom) + var(--abr1-mobile-content-gap)
+      var(--abr1-mobile-bottom-nav-height) + var(--abr1-kb-safe-bottom) + var(--abr1-mobile-content-gap)
     );
   }
 
   @media (min-width: 1024px) {
     html[data-abr1-has-bottom-nav="true"] {
-      scroll-padding-bottom: max(1.5rem, calc(var(--abr1-safe-bottom) + 1rem));
+      scroll-padding-bottom: max(1.5rem, calc(var(--abr1-kb-safe-bottom) + 1rem));
     }
+  }
+
+  html, body, #root {
+    min-height: 100%;
+    background-color: var(--color-surface);
   }
 
   html, body {
     font-family: var(--font-body);
     color: var(--color-on-surface);
-    background-color: var(--color-surface);
     max-width: 100%;
     overflow-x: clip;
   }
@@ -123,7 +133,7 @@ html[dir="rtl"] {
 
   input, textarea, select {
     scroll-margin-top: calc(var(--abr1-mobile-header-height) + var(--abr1-safe-top) + 16px);
-    scroll-margin-bottom: calc(var(--abr1-safe-bottom) + 24px);
+    scroll-margin-bottom: calc(var(--abr1-kb-safe-bottom) + 28px);
   }
 
   :where(button, a, select, input, textarea, [tabindex]):focus-visible {
@@ -143,6 +153,10 @@ html[dir="rtl"] {
   min-height: 100dvh;
 }
 
+html[data-abr1-kb-open="true"] .abr1-shell-min-h {
+  min-height: var(--abr1-visual-vh, 100dvh);
+}
+
 /* --- Unified Adaptive Shell & Safe Area Surfaces --- */
 
 .abr1-header-bar {
@@ -159,17 +173,17 @@ html[dir="rtl"] {
   padding-inline-end: max(var(--page-gutter-x), var(--abr1-safe-inline-end));
   padding-block-start: var(--page-gutter-y);
   padding-block-end: calc(
-    var(--abr1-mobile-bottom-nav-height) + var(--abr1-safe-bottom) + var(--abr1-mobile-content-gap) + 0.25rem
+    var(--abr1-mobile-bottom-nav-height) + var(--abr1-kb-safe-bottom) + var(--abr1-mobile-content-gap) + 0.25rem
   );
 }
 
 html[data-abr1-kb-open="true"] .abr1-resident-main {
-  padding-block-end: max(1.25rem, calc(var(--abr1-safe-bottom) + 0.75rem));
+  padding-block-end: 1rem;
 }
 
 @media (min-width: 1024px) {
   .abr1-resident-main {
-    padding-block-end: max(2.5rem, calc(var(--abr1-safe-bottom) + 1.5rem));
+    padding-block-end: max(2.5rem, calc(var(--abr1-kb-safe-bottom) + 1.5rem));
   }
 }
 
@@ -178,7 +192,11 @@ html[data-abr1-kb-open="true"] .abr1-resident-main {
   padding-inline-start: max(var(--page-gutter-x), var(--abr1-safe-inline-start));
   padding-inline-end: max(var(--page-gutter-x), var(--abr1-safe-inline-end));
   padding-block-start: var(--page-gutter-y);
-  padding-block-end: max(1.5rem, calc(var(--abr1-safe-bottom) + 1.25rem));
+  padding-block-end: max(1.5rem, calc(var(--abr1-kb-safe-bottom) + 1.25rem));
+}
+
+html[data-abr1-kb-open="true"] .abr1-management-main {
+  padding-block-end: 1.25rem;
 }
 
 .abr1-bottom-bar {
@@ -230,15 +248,22 @@ html[data-abr1-kb-open="true"] .abr1-bottom-bar {
 .abr1-modal-backdrop {
   box-sizing: border-box;
   padding-block-start: max(0.75rem, calc(var(--abr1-safe-top) + 0.5rem));
-  padding-block-end: max(0.75rem, calc(var(--abr1-safe-bottom) + 0.5rem));
+  padding-block-end: max(0.75rem, calc(var(--abr1-kb-safe-bottom) + 0.5rem));
   padding-inline-start: max(0.75rem, calc(var(--abr1-safe-inline-start) + 0.5rem));
   padding-inline-end: max(0.75rem, calc(var(--abr1-safe-inline-end) + 0.5rem));
 }
 
+html[data-abr1-kb-open="true"] .abr1-modal-backdrop {
+  inset-block-end: auto;
+  height: min(100dvh, var(--abr1-visual-vh, 100dvh));
+  max-height: min(100dvh, var(--abr1-visual-vh, 100dvh));
+  align-items: flex-start;
+}
+
 .abr1-modal-panel {
   box-sizing: border-box;
-  max-height: calc(100vh - 1.5rem - var(--abr1-safe-top) - var(--abr1-safe-bottom));
-  max-height: calc(min(100dvh, var(--abr1-visual-vh, 100dvh)) - 1.5rem - var(--abr1-safe-top) - var(--abr1-safe-bottom));
+  max-height: calc(100vh - 1.5rem - var(--abr1-safe-top) - var(--abr1-kb-safe-bottom));
+  max-height: calc(min(100dvh, var(--abr1-visual-vh, 100dvh)) - 1.5rem - var(--abr1-safe-top) - var(--abr1-kb-safe-bottom));
 }
 
 .abr1-auth-screen {
@@ -246,9 +271,13 @@ html[data-abr1-kb-open="true"] .abr1-bottom-bar {
   min-height: 100vh;
   min-height: 100dvh;
   padding-block-start: max(1rem, calc(var(--abr1-safe-top) + 0.75rem));
-  padding-block-end: max(1rem, calc(var(--abr1-safe-bottom) + 0.75rem));
+  padding-block-end: max(1rem, calc(var(--abr1-kb-safe-bottom) + 0.75rem));
   padding-inline-start: max(1rem, calc(var(--abr1-safe-inline-start) + 0.5rem));
   padding-inline-end: max(1rem, calc(var(--abr1-safe-inline-end) + 0.5rem));
+}
+
+html[data-abr1-kb-open="true"] .abr1-auth-screen {
+  min-height: var(--abr1-visual-vh, 100dvh);
 }
 
 .abr1-auth-hero {
@@ -264,7 +293,11 @@ html[data-abr1-kb-open="true"] .abr1-bottom-bar {
   padding-block-start: 1.25rem;
   padding-inline-start: max(1rem, calc(var(--abr1-safe-inline-start) + 0.5rem));
   padding-inline-end: max(1rem, calc(var(--abr1-safe-inline-end) + 0.5rem));
-  padding-block-end: max(1.5rem, calc(var(--abr1-safe-bottom) + 1rem));
+  padding-block-end: max(1.5rem, calc(var(--abr1-kb-safe-bottom) + 1rem));
+}
+
+html[data-abr1-kb-open="true"] .abr1-auth-form-col {
+  padding-block-end: 1rem;
 }
 
 @media (min-width: 1024px) {
@@ -282,7 +315,7 @@ html[data-abr1-kb-open="true"] .abr1-bottom-bar {
 }
 
 .abr1-toast {
-  inset-block-end: max(1rem, calc(var(--abr1-safe-bottom) + 0.75rem));
+  inset-block-end: max(1rem, calc(var(--abr1-kb-safe-bottom) + 0.75rem));
   max-width: calc(100vw - 1.5rem - var(--abr1-safe-left) - var(--abr1-safe-right));
 }
 

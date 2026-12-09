@@ -475,3 +475,59 @@ export async function updateAdminSettings(
     }
   );
 }
+
+export async function transferAdminApartmentLink(payload: {
+  sourceRelationshipId: string;
+  targetApartmentId: string;
+  relationshipType?: ApartmentRelationshipType;
+  isPrimaryContact?: boolean;
+  canViewFinances?: boolean;
+  transferDate?: string;
+  reason?: string;
+  sourceOccupancyStatus?: ApartmentOccupancyStatus;
+  targetOccupancyStatus?: ApartmentOccupancyStatus;
+}): Promise<
+  ApiResponse<{
+    transferred: boolean;
+    personId: string;
+    sourceRelationshipId: string;
+    sourceApartmentId: string;
+    newRelationshipId: string;
+    targetApartmentId: string;
+    block: 'A' | 'B';
+    unitNumber: number;
+    relationshipType: ApartmentRelationshipType;
+    isPrimaryContact: boolean;
+    canViewFinances: boolean;
+    transferDate: string;
+  }>
+> {
+  return apiRequest('/api/v1/admin/apartments/transfer', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAdminPerson(
+  personId: string,
+  payload: {
+    legalOriginalName?: string;
+    phone?: string | null;
+    preferredLanguage?: LanguageCode;
+    email?: string;
+  }
+): Promise<
+  ApiResponse<{
+    personId: string;
+    legalOriginalName: string;
+    phone: string | null;
+    preferredLanguage: LanguageCode;
+    email: string | null;
+    updatedAt: string;
+  }>
+> {
+  return apiRequest(`/api/v1/admin/people/${encodeURIComponent(personId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}

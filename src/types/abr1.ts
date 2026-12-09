@@ -31,7 +31,8 @@ export type ManagementRoute =
   | 'announcements'
   | 'documents'
   | 'reports'
-  | 'settings';
+  | 'settings'
+  | 'profile';
 
 export type AuthRoute = 'login' | 'activation' | 'recovery';
 
@@ -61,11 +62,21 @@ export interface AuthApartmentLink {
   canViewFinances: boolean;
 }
 
+export interface BackendNotificationPrefs {
+  charges: boolean;
+  payments: boolean;
+  requests: boolean;
+  announcements: boolean;
+  documents: boolean;
+}
+
 export interface AuthUser {
   personId: string;
   email: string | null;
+  phone?: string | null;
   legalOriginalName: string;
   preferredLanguage: LanguageCode;
+  notificationPrefs?: BackendNotificationPrefs;
   status: 'invited' | 'active' | 'suspended';
   roles: SystemRole[];
   apartments: AuthApartmentLink[];
@@ -218,6 +229,53 @@ export interface ComplexDocument {
   summary: string;
   previewParagraphs: { heading: string; text: string }[];
   systemTemplate?: 'uploaded_default';
+}
+
+export type LiveAnnouncementAudience = 'all' | 'A' | 'B';
+export type LiveAnnouncementStatus = 'published' | 'draft' | 'scheduled';
+
+export interface LiveAnnouncementItem {
+  id: string;
+  title: string;
+  summary?: string;
+  category: string;
+  audience: LiveAnnouncementAudience;
+  body: string;
+  important: boolean;
+  status: LiveAnnouncementStatus;
+  authorPersonId: string | null;
+  authorName: string;
+  responsibleName: string | null;
+  workWindow: string | null;
+  attachmentName: string | null;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  readByMe: boolean;
+  readAt: string | null;
+  readCount?: number;
+}
+
+export type LiveDocumentCategory = 'rules' | 'protocols' | 'tariffs' | 'contracts' | 'forms';
+export type LiveDocumentVisibility = 'all' | 'owners' | 'A' | 'B' | 'management';
+
+export interface LiveDocumentItem {
+  id: string;
+  title: string;
+  category: LiveDocumentCategory;
+  visibility: LiveDocumentVisibility;
+  summary: string;
+  bodyParagraphs: string[];
+  fileFormat: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  originalFilename: string;
+  hasFile?: boolean;
+  uploadedByPersonId: string | null;
+  uploadedByName: string;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type AuditEvent =
@@ -467,13 +525,17 @@ export interface FinanceApartmentSummaryItem {
   floor: number | null;
   layout: string | null;
   occupancyStatus?: ApartmentOccupancyStatus;
+  isOccupied?: boolean;
   ownerName: string | null;
   occupantName: string | null;
   defaultAidatKurus: number;
   chargedTotalKurus: number;
   chargedYearKurus: number;
+  chargedPeriodKurus?: number;
   paidTotalKurus: number;
   paidYearKurus: number;
+  paidPeriodKurus?: number;
+  periodBalanceKurus?: number;
   allocatedKurus: number;
   outstandingKurus: number;
   advanceKurus: number;
@@ -490,6 +552,9 @@ export interface FinanceSummaryResponse {
   defaultAidatKurus: number;
   kpis: {
     totalApartments: number;
+    occupiedApartmentsCount?: number;
+    blockACount?: number;
+    blockBCount?: number;
     chargedPeriodKurus: number;
     collectedPeriodKurus: number;
     expensesPeriodKurus: number;
@@ -536,6 +601,7 @@ export interface FinanceChargeItem {
   originalCurrency: FinanceCurrency;
   originalAmountMinor: number;
   exchangeRateMicros: number;
+  fxRateDate?: string;
   amountTryKurus: number;
   allocatedTryKurus: number;
   remainingTryKurus: number;
@@ -559,6 +625,7 @@ export interface FinancePaymentItem {
   originalCurrency: FinanceCurrency;
   originalAmountMinor: number;
   exchangeRateMicros: number;
+  fxRateDate?: string;
   amountTryKurus: number;
   allocatedTryKurus: number;
   unallocatedTryKurus: number;
@@ -581,6 +648,7 @@ export interface FinanceApartmentLedgerRow {
   originalCurrency: FinanceCurrency;
   originalAmountMinor: number;
   exchangeRateMicros: number;
+  fxRateDate?: string;
   amountTryKurus: number;
   allocatedTryKurus: number;
   remainingTryKurus?: number;
@@ -636,6 +704,7 @@ export interface FinanceLedgerItem {
   originalCurrency: FinanceCurrency;
   originalAmountMinor: number;
   exchangeRateMicros: number;
+  fxRateDate?: string;
   amountTryKurus: number;
   allocatedTryKurus: number;
   remainingTryKurus?: number;
@@ -681,6 +750,7 @@ export type FinanceTransactionDetailResponse =
       originalCurrency: FinanceCurrency;
       originalAmountMinor: number;
       exchangeRateMicros: number;
+      fxRateDate?: string;
       amountTryKurus: number;
       allocatedTryKurus: number;
       remainingTryKurus: number;
@@ -705,6 +775,7 @@ export type FinanceTransactionDetailResponse =
       originalCurrency: FinanceCurrency;
       originalAmountMinor: number;
       exchangeRateMicros: number;
+      fxRateDate?: string;
       amountTryKurus: number;
       allocatedTryKurus: number;
       unallocatedTryKurus: number;
@@ -730,6 +801,7 @@ export type FinanceTransactionDetailResponse =
       originalCurrency: FinanceCurrency;
       originalAmountMinor: number;
       exchangeRateMicros: number;
+      fxRateDate?: string;
       amountTryKurus: number;
       status: 'posted' | 'reversed';
       reason: string | null;

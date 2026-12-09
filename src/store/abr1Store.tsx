@@ -19,15 +19,23 @@ import {
   localizePeriodLabel,
   translateDomainKey,
 } from '../i18n/translations';
+import { App as CapacitorApp } from '@capacitor/app';
 import {
   Announcement,
   Apartment,
   AuditLogEntry,
   AuthRoute,
   AuthUser,
+  BackendNotificationPrefs,
   ComplexDocument,
   ComplexSettings,
   LanguageCode,
+  LiveAnnouncementAudience,
+  LiveAnnouncementItem,
+  LiveAnnouncementStatus,
+  LiveDocumentCategory,
+  LiveDocumentItem,
+  LiveDocumentVisibility,
   MaintenanceRequest,
   ManagementRoute,
   NotificationPrefs,
@@ -47,12 +55,33 @@ import {
   clearMemoryAuthTokens,
   completeAccountRecovery,
   fetchAuthSession,
+  isNativeApkShell,
   loginAccount,
   logoutAccount,
   requestAccountRecovery,
+  updateMyNotificationPrefs,
+  updateMyProfile,
 } from '../services/apiClient';
+import {
+  createAnnouncementApi,
+  deleteDocumentApi,
+  listAnnouncementsApi,
+  listDocumentsApi,
+  markAnnouncementReadApi,
+  publishDocumentApi,
+  updateAnnouncementApi,
+  uploadDocumentApi,
+} from '../services/commsApi';
 import { listServiceDeskRequests } from '../services/serviceDeskApi';
 import { formatApartmentCode, formatMonthYearForLocale, formatTRY, getNowFormatted, getTodayFormatted } from '../utils/formatters';
+
+const DEFAULT_BACKEND_NOTIFICATION_PREFS: BackendNotificationPrefs = {
+  charges: true,
+  payments: true,
+  requests: true,
+  announcements: true,
+  documents: true,
+};
 
 interface PersistedState {
   apartments: Apartment[];
@@ -165,6 +194,61 @@ interface Abr1ContextValue extends PersistedState {
   hasServiceDeskAccess: boolean;
   refreshServiceDeskRequests: () => Promise<void>;
   handleApiUnauthorized: () => void;
+
+  // Stage 7: Live announcements, documents, profile & backend notification preferences
+  liveAnnouncements: LiveAnnouncementItem[];
+  announcementsLoading: boolean;
+  announcementsError: string | null;
+  refreshAnnouncements: () => Promise<void>;
+  liveDocuments: LiveDocumentItem[];
+  documentsLoading: boolean;
+  documentsError: string | null;
+  refreshDocuments: () => Promise<void>;
+  backendNotificationPrefs: BackendNotificationPrefs;
+  updateProfileWithApi: (payload: {
+    legalOriginalName?: string;
+    phone?: string | null;
+    preferredLanguage?: LanguageCode;
+  }) => Promise<{ ok: true } | { ok: false; message: string }>;
+  toggleBackendNotificationPrefWithApi: (
+    key: keyof BackendNotificationPrefs
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
+  publishAnnouncementWithApi: (payload: {
+    title: string;
+    category: string;
+    audience: LiveAnnouncementAudience;
+    body: string;
+    important: boolean;
+    status: LiveAnnouncementStatus;
+    responsibleName?: string;
+    workWindow?: string;
+    attachmentName?: string;
+  }) => Promise<{ ok: true; announcement: LiveAnnouncementItem } | { ok: false; message: string }>;
+  updateAnnouncementWithApi: (
+    id: string,
+    payload: {
+      title?: string;
+      category?: string;
+      audience?: LiveAnnouncementAudience;
+      body?: string;
+      important?: boolean;
+      status?: LiveAnnouncementStatus;
+    }
+  ) => Promise<boolean>;
+  markLiveAnnouncementRead: (id: string) => Promise<void>;
+  uploadLiveDocumentWithApi: (payload: {
+    title: string;
+    category: LiveDocumentCategory;
+    visibility: LiveDocumentVisibility;
+    summary?: string;
+    bodyText?: string;
+    file?: File | null;
+  }) => Promise<{ ok: true; document: LiveDocumentItem } | { ok: false; message: string }>;
+  publishLiveDocumentWithApi: (
+    id: string,
+    visibility?: LiveDocumentVisibility
+  ) => Promise<boolean>;
+  deleteLiveDocumentWithApi: (id: string) => Promise<boolean>;
 
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -289,20 +373,37 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
     authUser && authUser.roles.some((role) => SERVICE_DESK_ROLES.includes(role))
   );
 
-  const [selectedTransactionId, setSelectedTransactionId] = useState<string>('TRX-2026-1105-A8');
+  const [selectedTransactionId, setSelectedTransactionId] = useState<string>('');
   const [selectedTransactionKind, setSelectedTransactionKind] = useState<'charge' | 'payment' | 'expense'>('payment');
   const [financeVersion, setFinanceVersion] = useState<number>(0);
   const bumpFinanceVersion = useCallback(() => {
     setFinanceVersion((v) => v + 1);
   }, []);
   const [selectedRequestId, setSelectedRequestId] = useState<string>('');
-  const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<string>('ANN-1');
-  const [selectedDocumentId, setSelectedDocumentId] = useState<string>('DOC-1');
-  const [selectedAdminApartmentId, setSelectedAdminApartmentId] = useState<string>('A-8');
+  const [selectedAnnouncementId, setSelectedAnnouncementId] = useState<string>('');
+  const [selectedDocumentId, setSelectedDocumentId] = useState<string>('');
+  const [selectedAdminApartmentId, setSelectedAdminApartmentId] = useState<string>('');
   const [serviceDeskRequests, setServiceDeskRequests] = useState<ServiceDeskRequestItem[]>([]);
   const [serviceDeskLoading, setServiceDeskLoading] = useState<boolean>(false);
   const [serviceDeskError, setServiceDeskError] = useState<string | null>(null);
+  const [liveAnnouncements, setLiveAnnouncements] = useState<LiveAnnouncementItem[]>([]);
+  const [announcementsLoading, setAnnouncementsLoading] = useState<boolean>(false);
+  const [announcementsError, setAnnouncementsError] = useState<string | null>(null);
+  const [liveDocuments, setLiveDocuments] = useState<LiveDocumentItem[]>([]);
+  const [documentsLoading, setDocumentsLoading] = useState<boolean>(false);
+  const [documentsError, setDocumentsError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const resetPortalSelections = useCallback((nextUser?: AuthUser | null) => {
+    setSelectedTransactionId('');
+    setSelectedTransactionKind('payment');
+    setSelectedRequestId('');
+    setSelectedAnnouncementId('');
+    setSelectedDocumentId('');
+    setSelectedAdminApartmentId(nextUser?.apartments[0]?.apartmentId ?? '');
+    setResidentRoute('home');
+    setManagementRoute(nextUser ? resolveDefaultManagementRoute(nextUser) : 'overview');
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -311,11 +412,13 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
       if (cancelled) return;
       if (res.ok && res.data.authenticated && res.data.user) {
         setAuthUser(res.data.user);
+        resetPortalSelections(res.data.user);
         const landing = resolveLandingPortal(res.data.user);
         setPortalModeState(landing);
         setManagementRoute(resolveDefaultManagementRoute(res.data.user));
       } else {
         setAuthUser(null);
+        resetPortalSelections(null);
         setPortalModeState('auth');
       }
       setAuthLoading(false);
@@ -323,7 +426,7 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [resetPortalSelections]);
 
   useEffect(() => {
     try {
@@ -362,11 +465,13 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
     clearMemoryAuthTokens();
     setAuthUser(null);
     setServiceDeskRequests([]);
-    setSelectedRequestId('');
+    setLiveAnnouncements([]);
+    setLiveDocuments([]);
+    resetPortalSelections(null);
     setAuthRoute('login');
     setPortalModeState('auth');
     showToast(getDictionary(languageRef.current).auth.sessionExpired);
-  }, [showToast]);
+  }, [resetPortalSelections, showToast]);
 
   const refreshServiceDeskRequests = async () => {
     if (!authUser || !authUser.roles.some((role) => SERVICE_DESK_ROLES.includes(role))) {
@@ -391,6 +496,52 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
     setServiceDeskLoading(false);
   };
 
+  const refreshAnnouncements = useCallback(async () => {
+    if (!authUser) {
+      setLiveAnnouncements([]);
+      setAnnouncementsError(null);
+      return;
+    }
+    setAnnouncementsLoading(true);
+    setAnnouncementsError(null);
+    const res = await listAnnouncementsApi();
+    if (!res.ok) {
+      if (res.status === 401) {
+        setAnnouncementsLoading(false);
+        handleSessionExpired();
+        return;
+      }
+      setAnnouncementsError(res.message);
+      setAnnouncementsLoading(false);
+      return;
+    }
+    setLiveAnnouncements(res.data.announcements);
+    setAnnouncementsLoading(false);
+  }, [authUser, handleSessionExpired]);
+
+  const refreshDocuments = useCallback(async () => {
+    if (!authUser) {
+      setLiveDocuments([]);
+      setDocumentsError(null);
+      return;
+    }
+    setDocumentsLoading(true);
+    setDocumentsError(null);
+    const res = await listDocumentsApi();
+    if (!res.ok) {
+      if (res.status === 401) {
+        setDocumentsLoading(false);
+        handleSessionExpired();
+        return;
+      }
+      setDocumentsError(res.message);
+      setDocumentsLoading(false);
+      return;
+    }
+    setLiveDocuments(res.data.documents);
+    setDocumentsLoading(false);
+  }, [authUser, handleSessionExpired]);
+
   useEffect(() => {
     if (authUser && authUser.roles.some((role) => SERVICE_DESK_ROLES.includes(role))) {
       void refreshServiceDeskRequests();
@@ -398,7 +549,60 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
       setServiceDeskRequests([]);
       setServiceDeskError(null);
     }
-  }, [authUser]);
+    if (authUser) {
+      void refreshAnnouncements();
+      void refreshDocuments();
+    } else {
+      setLiveAnnouncements([]);
+      setAnnouncementsError(null);
+      setLiveDocuments([]);
+      setDocumentsError(null);
+    }
+  }, [authUser, refreshAnnouncements, refreshDocuments]);
+
+  // Re-validate session when Capacitor app or browser tab resumes from background
+  const authUserRef = useRef<AuthUser | null>(authUser);
+  authUserRef.current = authUser;
+  useEffect(() => {
+    let removeAppListener: (() => void) | null = null;
+    const checkResumeSession = async () => {
+      if (!authUserRef.current) return;
+      const res = await fetchAuthSession();
+      if (res.ok && !res.data.authenticated) {
+        handleSessionExpired();
+      } else if (res.ok && res.data.authenticated && res.data.user) {
+        setAuthUser(res.data.user);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkResumeSession();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    if (isNativeApkShell()) {
+      try {
+        void CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+          if (isActive) {
+            void checkResumeSession();
+          }
+        }).then((handle) => {
+          removeAppListener = () => {
+            void handle.remove();
+          };
+        });
+      } catch {
+        // Ignore Capacitor listener errors in non-native environments
+      }
+    }
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (removeAppListener) removeAppListener();
+    };
+  }, [handleSessionExpired]);
 
   const setPortalMode = (mode: PortalMode) => {
     if (mode === 'auth') {
@@ -417,9 +621,13 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
       setManagementRoute((prev) => {
         if (authUser.roles.includes('MANAGER')) return prev;
         if (authUser.roles.includes('ACCOUNTANT')) {
-          return prev.startsWith('finances') || prev === 'reports' || prev === 'overview' ? prev : 'finances';
+          return prev.startsWith('finances') || prev === 'reports' || prev === 'overview' || prev === 'profile'
+            ? prev
+            : 'finances';
         }
-        return prev === 'maintenance' || prev === 'maintenance-details' ? prev : 'maintenance';
+        return prev === 'maintenance' || prev === 'maintenance-details' || prev === 'profile'
+          ? prev
+          : 'maintenance';
       });
     }
     setPortalModeState(mode);
@@ -442,6 +650,10 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
         message: 'Authentication failed.',
       };
     }
+    setServiceDeskRequests([]);
+    setLiveAnnouncements([]);
+    setLiveDocuments([]);
+    resetPortalSelections(res.data.user);
     setAuthUser(res.data.user);
     const landing = resolveLandingPortal(res.data.user);
     setPortalModeState(landing);
@@ -454,7 +666,9 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
     await logoutAccount();
     setAuthUser(null);
     setServiceDeskRequests([]);
-    setSelectedRequestId('');
+    setLiveAnnouncements([]);
+    setLiveDocuments([]);
+    resetPortalSelections(null);
     setAuthRoute('login');
     setPortalModeState('auth');
   };
@@ -511,6 +725,165 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
     setState((prev) => ({ ...prev, language }));
     const nextBundle = getDictionary(language);
     showToast(interpolate(nextBundle.toasts.languageChanged, { label: nextBundle.label }));
+    if (authUserRef.current) {
+      void updateMyProfile({ preferredLanguage: language }).then((res) => {
+        if (res.ok) {
+          setAuthUser(res.data.user);
+        } else if (res.status === 401) {
+          handleSessionExpired();
+        }
+      });
+    }
+  };
+
+  const backendNotificationPrefs: BackendNotificationPrefs =
+    authUser?.notificationPrefs ?? DEFAULT_BACKEND_NOTIFICATION_PREFS;
+
+  const updateProfileWithApi = async (payload: {
+    legalOriginalName?: string;
+    phone?: string | null;
+    preferredLanguage?: LanguageCode;
+  }): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (!authUser) {
+      return { ok: false, message: 'Not authenticated.' };
+    }
+    const res = await updateMyProfile(payload);
+    if (!res.ok) {
+      if (res.status === 401) {
+        handleSessionExpired();
+      }
+      return { ok: false, message: res.message };
+    }
+    setAuthUser(res.data.user);
+    showToast(getDictionary(languageRef.current).toasts.profileUpdated);
+    return { ok: true };
+  };
+
+  const toggleBackendNotificationPrefWithApi = async (
+    key: keyof BackendNotificationPrefs
+  ): Promise<{ ok: true } | { ok: false; message: string }> => {
+    if (!authUser) {
+      return { ok: false, message: 'Not authenticated.' };
+    }
+    const currentVal = backendNotificationPrefs[key];
+    const res = await updateMyNotificationPrefs({ [key]: !currentVal });
+    if (!res.ok) {
+      if (res.status === 401) {
+        handleSessionExpired();
+      }
+      return { ok: false, message: res.message };
+    }
+    setAuthUser(res.data.user);
+    showToast(getDictionary(languageRef.current).toasts.notificationsSaved);
+    return { ok: true };
+  };
+
+  const publishAnnouncementWithApi = async (payload: {
+    title: string;
+    category: string;
+    audience: LiveAnnouncementAudience;
+    body: string;
+    important: boolean;
+    status: LiveAnnouncementStatus;
+    responsibleName?: string;
+    workWindow?: string;
+    attachmentName?: string;
+  }): Promise<{ ok: true; announcement: LiveAnnouncementItem } | { ok: false; message: string }> => {
+    const res = await createAnnouncementApi(payload);
+    if (!res.ok) {
+      if (res.status === 401) handleSessionExpired();
+      return { ok: false, message: res.message };
+    }
+    await refreshAnnouncements();
+    const dict = getDictionary(languageRef.current);
+    showToast(
+      payload.status === 'published'
+        ? dict.toasts.announcementPublished
+        : payload.status === 'draft'
+        ? dict.toasts.announcementDraftSaved
+        : dict.toasts.announcementScheduled
+    );
+    return { ok: true, announcement: res.data.announcement };
+  };
+
+  const updateAnnouncementWithApi = async (
+    id: string,
+    payload: {
+      title?: string;
+      category?: string;
+      audience?: LiveAnnouncementAudience;
+      body?: string;
+      important?: boolean;
+      status?: LiveAnnouncementStatus;
+    }
+  ): Promise<boolean> => {
+    const res = await updateAnnouncementApi(id, payload);
+    if (!res.ok) {
+      if (res.status === 401) handleSessionExpired();
+      return false;
+    }
+    await refreshAnnouncements();
+    if (payload.status === 'published') {
+      showToast(getDictionary(languageRef.current).toasts.announcementPublished);
+    }
+    return true;
+  };
+
+  const markLiveAnnouncementRead = async (id: string): Promise<void> => {
+    if (!authUser) return;
+    const res = await markAnnouncementReadApi(id);
+    if (!res.ok) {
+      if (res.status === 401) handleSessionExpired();
+      return;
+    }
+    setLiveAnnouncements((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, readByMe: true, readAt: res.data.readAt } : item
+      )
+    );
+    showToast(getDictionary(languageRef.current).toasts.announcementRead);
+  };
+
+  const uploadLiveDocumentWithApi = async (payload: {
+    title: string;
+    category: LiveDocumentCategory;
+    visibility: LiveDocumentVisibility;
+    summary?: string;
+    bodyText?: string;
+    file?: File | null;
+  }): Promise<{ ok: true; document: LiveDocumentItem } | { ok: false; message: string }> => {
+    const res = await uploadDocumentApi(payload);
+    if (!res.ok) {
+      if (res.status === 401) handleSessionExpired();
+      return { ok: false, message: res.message };
+    }
+    await refreshDocuments();
+    showToast(getDictionary(languageRef.current).toasts.documentUploaded);
+    return { ok: true, document: res.data.document };
+  };
+
+  const publishLiveDocumentWithApi = async (
+    id: string,
+    visibility: LiveDocumentVisibility = 'all'
+  ): Promise<boolean> => {
+    const res = await publishDocumentApi(id, visibility);
+    if (!res.ok) {
+      if (res.status === 401) handleSessionExpired();
+      return false;
+    }
+    await refreshDocuments();
+    showToast(getDictionary(languageRef.current).toasts.documentPublished);
+    return true;
+  };
+
+  const deleteLiveDocumentWithApi = async (id: string): Promise<boolean> => {
+    const res = await deleteDocumentApi(id);
+    if (!res.ok) {
+      if (res.status === 401) handleSessionExpired();
+      return false;
+    }
+    await refreshDocuments();
+    return true;
   };
 
   const updateResidentProfile = (data: { fullName: string; email: string; phone: string }) => {
@@ -1189,6 +1562,23 @@ export function Abr1Provider({ children }: { children: React.ReactNode }) {
         hasServiceDeskAccess,
         refreshServiceDeskRequests,
         handleApiUnauthorized: handleSessionExpired,
+        liveAnnouncements,
+        announcementsLoading,
+        announcementsError,
+        refreshAnnouncements,
+        liveDocuments,
+        documentsLoading,
+        documentsError,
+        refreshDocuments,
+        backendNotificationPrefs,
+        updateProfileWithApi,
+        toggleBackendNotificationPrefWithApi,
+        publishAnnouncementWithApi,
+        updateAnnouncementWithApi,
+        markLiveAnnouncementRead,
+        uploadLiveDocumentWithApi,
+        publishLiveDocumentWithApi,
+        deleteLiveDocumentWithApi,
         toastMessage,
         showToast,
         setLanguage,

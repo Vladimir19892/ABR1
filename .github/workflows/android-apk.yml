@@ -8,8 +8,12 @@ on:
       - main
     paths:
       - 'src/**'
+      - 'worker/**'
+      - 'scripts/**'
       - 'public/**'
       - 'index.html'
+      - 'vite.config.ts'
+      - 'tsconfig*.json'
       - 'capacitor.config.json'
       - 'android/**'
       - 'package.json'
@@ -38,12 +42,41 @@ jobs:
       - name: Install npm dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Run TypeScript & i18n checks
+        run: |
+          npm run lint
+          npm run verify:i18n
+
+      - name: Verify localtest credentials file is absent in CI
+        run: |
+          if [ -f .env.localtest.local ]; then
+            echo "ERROR: .env.localtest.local must never be committed or present in Staging CI builds."
+            exit 1
+          fi
+
       - name: Build web bundle for Android Staging
         env:
           NODE_ENV: production
           VITE_API_BASE_URL: 'https://abr1-portal-staging.bobgameak.workers.dev/api/v1'
           VITE_ABR1_STAGING_TEST_MODE: 'true'
         run: npx vite build
+
+      - name: Verify Staging bundle target & test-mode isolation
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const assetsDir = path.join(process.cwd(), "dist", "assets");
+            const files = fs.readdirSync(assetsDir).filter((f) => f.endsWith(".js"));
+            const bundle = files.map((f) => fs.readFileSync(path.join(assetsDir, f), "utf8")).join("\n");
+            if (!bundle.includes("https://abr1-portal-staging.bobgameak.workers.dev/api/v1")) {
+              throw new Error("Staging API URL missing from dist/assets JS bundle");
+            }
+            if (!bundle.includes("bobgameak@gmail.com") || !bundle.includes("volodya.litvinov.89@bk.ru")) {
+              throw new Error("Staging test account emails missing from dist/assets JS bundle");
+            }
+            console.log("Verified Staging bundle API URL and test-mode email allowlist across " + files.length + " JS assets.");
+          '
 
       - name: Sync Capacitor Android project
         run: npx cap sync android

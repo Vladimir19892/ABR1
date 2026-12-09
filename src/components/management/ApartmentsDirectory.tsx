@@ -222,6 +222,10 @@ export function ApartmentsDirectory() {
       });
     }
 
+    if (authUser) {
+      return [];
+    }
+
     return apartments.map((a) => {
       const unitNumMatch = /^[ABab]-(\d{1,3})$/.exec(a.id);
       const parsedUnit = unitNumMatch ? Number(unitNumMatch[1]) : null;
@@ -241,7 +245,7 @@ export function ApartmentsDirectory() {
         balance: a.balance,
       };
     });
-  }, [apartments, d1Apartments, financeApartments, isFinanceStaff, isManager, t.management.apartments.noLinkedOwner]);
+  }, [apartments, authUser, d1Apartments, financeApartments, isFinanceStaff, isManager, t.management.apartments.noLinkedOwner]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();

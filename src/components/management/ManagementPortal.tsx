@@ -13,6 +13,7 @@ import { ManagementLayout } from './ManagementLayout';
 import { ManagementOverview } from './ManagementOverview';
 import { ManagementReports } from './ManagementReports';
 import { ManagementSettings } from './ManagementSettings';
+import { ResidentProfile } from '../resident/ResidentProfile';
 import { ResidentsManagement } from './ResidentsManagement';
 
 export function ManagementPortal() {
@@ -40,6 +41,10 @@ export function ManagementPortal() {
   );
 
   const renderScreen = () => {
+    if (managementRoute === 'profile') {
+      return <ResidentProfile />;
+    }
+
     if (isStaffOnly && managementRoute !== 'maintenance' && managementRoute !== 'maintenance-details') {
       return <MaintenanceServiceDesk />;
     }

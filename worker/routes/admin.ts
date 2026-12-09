@@ -1947,10 +1947,11 @@ export async function handleAdminGetApartmentDetail(
        LEFT JOIN people p ON p.id = al.actor_person_id
        WHERE (al.target_kind = 'apartment' AND al.target_id = ?)
           OR json_extract(al.metadata_json, '$.apartmentId') = ?
+          OR json_extract(al.metadata_json, '$.sourceApartmentId') = ?
        ORDER BY al.created_at DESC
        LIMIT 100`
     )
-      .bind(apartmentId, apartmentId)
+      .bind(apartmentId, apartmentId, apartmentId)
       .all<{
         id: string;
         actor_person_id: string | null;
@@ -2481,10 +2482,11 @@ export async function handleAdminGetApartmentHistory(
        LEFT JOIN people p ON p.id = al.actor_person_id
        WHERE (al.target_kind = 'apartment' AND al.target_id = ?)
           OR json_extract(al.metadata_json, '$.apartmentId') = ?
+          OR json_extract(al.metadata_json, '$.sourceApartmentId') = ?
        ORDER BY al.created_at DESC
        LIMIT 100`
     )
-      .bind(apartmentId, apartmentId)
+      .bind(apartmentId, apartmentId, apartmentId)
       .all<{
         id: string;
         actor_person_id: string | null;
@@ -2854,4 +2856,426 @@ export async function handleAdminSetPersonStatus(
     200
   );
 }
+
+export async function handleAdminTransferApartmentLink(
+  request: Request,
+  env: Env,
+  ctx: RequestContext
+): Promise<Response> {
+  assertMethod(request, ['POST']);
+  if (!isSameOriginAllowed(request, env)) {
+    throw new ApiHttpError(403, 'ORIGIN_NOT_ALLOWED', 'Cross-origin request denied.');
+  }
+  const manager = await requireManager(request, env, ctx);
+
+  const body = await parseJsonBody<{
+    sourceRelationshipId?: unknown;
+    targetApartmentId?: unknown;
+    relationshipType?: unknown;
+    isPrimaryContact?: unknown;
+    canViewFinances?: unknown;
+    transferDate?: unknown;
+    reason?: unknown;
+    sourceOccupancyStatus?: unknown;
+    targetOccupancyStatus?: unknown;
+  }>(request);
+
+  const sourceRelationshipId =
+    typeof body.sourceRelationshipId === 'string' ? body.sourceRelationshipId.trim() : '';
+  const targetApartmentId =
+    typeof body.targetApartmentId === 'string' ? body.targetApartmentId.trim() : '';
+
+  if (!sourceRelationshipId || !targetApartmentId) {
+    throw new ApiHttpError(
+      400,
+      'VALIDATION_ERROR',
+      'sourceRelationshipId and targetApartmentId are required.'
+    );
+  }
+
+  const [sourceRel, targetApt] = await Promise.all([
+    env.DB.prepare(
+      `SELECT pa.id, pa.person_id, pa.apartment_id, pa.relationship_type, pa.is_primary_contact,
+              pa.can_view_finances, pa.is_active, pa.valid_from, pa.valid_to,
+              a.block AS source_block, a.unit_number AS source_unit_number,
+              a.occupancy_status AS source_occupancy_status,
+              p.legal_original_name AS person_name
+       FROM person_apartments pa
+       INNER JOIN apartments a ON a.id = pa.apartment_id
+       INNER JOIN people p ON p.id = pa.person_id
+       WHERE pa.id = ?
+       LIMIT 1`
+    )
+      .bind(sourceRelationshipId)
+      .first<{
+        id: string;
+        person_id: string;
+        apartment_id: string;
+        relationship_type: ApartmentRelationshipType;
+        is_primary_contact: number;
+        can_view_finances: number;
+        is_active: number;
+        valid_from: string;
+        valid_to: string | null;
+        source_block: 'A' | 'B';
+        source_unit_number: number;
+        source_occupancy_status: ApartmentOccupancyStatus;
+        person_name: string;
+      }>(),
+    env.DB.prepare(
+      `SELECT id, block, unit_number, occupancy_status
+       FROM apartments WHERE id = ? LIMIT 1`
+    )
+      .bind(targetApartmentId)
+      .first<{
+        id: string;
+        block: 'A' | 'B';
+        unit_number: number;
+        occupancy_status: ApartmentOccupancyStatus;
+      }>(),
+  ]);
+
+  if (!sourceRel) {
+    throw new ApiHttpError(404, 'RELATIONSHIP_NOT_FOUND', 'Source apartment relationship not found.');
+  }
+  if (sourceRel.is_active !== 1) {
+    throw new ApiHttpError(
+      409,
+      'RELATIONSHIP_NOT_ACTIVE',
+      'Only active apartment relationships can be transferred.'
+    );
+  }
+  if (!targetApt) {
+    throw new ApiHttpError(404, 'APARTMENT_NOT_FOUND', `Target apartment ${targetApartmentId} not found.`);
+  }
+  if (sourceRel.apartment_id === targetApartmentId) {
+    throw new ApiHttpError(
+      400,
+      'SAME_APARTMENT_TRANSFER',
+      'Target apartment must differ from the current apartment.'
+    );
+  }
+
+  const nextRelType: ApartmentRelationshipType =
+    body.relationshipType !== undefined
+      ? VALID_RELATIONSHIPS.has(body.relationshipType as ApartmentRelationshipType)
+        ? (body.relationshipType as ApartmentRelationshipType)
+        : (() => {
+            throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Unsupported relationshipType.');
+          })()
+      : sourceRel.relationship_type;
+
+  const nextPrimary =
+    typeof body.isPrimaryContact === 'boolean'
+      ? body.isPrimaryContact
+      : sourceRel.is_primary_contact === 1;
+  const nextFinance =
+    typeof body.canViewFinances === 'boolean'
+      ? body.canViewFinances
+      : sourceRel.can_view_finances === 1;
+
+  const nowIso = new Date().toISOString();
+  const transferIso = body.transferDate
+    ? normalizeIsoTimestamp(body.transferDate, 'transferDate')
+    : nowIso;
+  if (transferIso < sourceRel.valid_from) {
+    throw new ApiHttpError(
+      400,
+      'VALIDATION_ERROR',
+      'transferDate cannot be earlier than source relationship validFrom.'
+    );
+  }
+
+  const reason =
+    typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 240) : null;
+  const nextSourceOccupancy =
+    body.sourceOccupancyStatus !== undefined
+      ? parseOccupancyInput(body.sourceOccupancyStatus)
+      : null;
+  const nextTargetOccupancy =
+    body.targetOccupancyStatus !== undefined
+      ? parseOccupancyInput(body.targetOccupancyStatus)
+      : null;
+
+  const targetConflictRes = await env.DB.prepare(
+    `SELECT id, is_active, valid_from, valid_to
+     FROM person_apartments
+     WHERE person_id = ? AND apartment_id = ? AND relationship_type = ?`
+  )
+    .bind(sourceRel.person_id, targetApartmentId, nextRelType)
+    .all<{
+      id: string;
+      is_active: number;
+      valid_from: string;
+      valid_to: string | null;
+    }>();
+
+  for (const row of targetConflictRes.results ?? []) {
+    if (row.is_active === 1) {
+      throw new ApiHttpError(
+        409,
+        'ACTIVE_RELATIONSHIP_EXISTS',
+        'This person already has an active relationship of this type in the target apartment.'
+      );
+    }
+    if (periodsOverlap(transferIso, null, row.valid_from, row.valid_to)) {
+      throw new ApiHttpError(
+        409,
+        'RELATIONSHIP_PERIOD_OVERLAP',
+        'Transfer date overlaps with an existing historical period on the target apartment.'
+      );
+    }
+  }
+
+  const newRelationshipId = crypto.randomUUID();
+  const statements: D1PreparedStatement[] = [
+    env.DB.prepare(
+      `UPDATE person_apartments
+       SET is_active = 0, can_view_finances = 0, valid_to = ?, updated_at = ?
+       WHERE id = ? AND is_active = 1`
+    ).bind(transferIso, nowIso, sourceRel.id),
+    env.DB.prepare(
+      `INSERT INTO person_apartments (
+         id, person_id, apartment_id, relationship_type, is_primary_contact,
+         can_view_finances, finance_access_granted_by, finance_access_granted_at,
+         is_active, valid_from, valid_to, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL, ?, ?)`
+    ).bind(
+      newRelationshipId,
+      sourceRel.person_id,
+      targetApartmentId,
+      nextRelType,
+      nextPrimary ? 1 : 0,
+      nextFinance ? 1 : 0,
+      nextFinance ? manager.personId : null,
+      nextFinance ? nowIso : null,
+      transferIso,
+      nowIso,
+      nowIso
+    ),
+  ];
+
+  if (nextSourceOccupancy && nextSourceOccupancy !== sourceRel.source_occupancy_status) {
+    statements.push(
+      env.DB.prepare('UPDATE apartments SET occupancy_status = ?, updated_at = ? WHERE id = ?').bind(
+        nextSourceOccupancy,
+        nowIso,
+        sourceRel.apartment_id
+      )
+    );
+  }
+  if (nextTargetOccupancy && nextTargetOccupancy !== targetApt.occupancy_status) {
+    statements.push(
+      env.DB.prepare('UPDATE apartments SET occupancy_status = ?, updated_at = ? WHERE id = ?').bind(
+        nextTargetOccupancy,
+        nowIso,
+        targetApartmentId
+      )
+    );
+  }
+
+  statements.push(
+    prepareAuditLogStatement(env, {
+      actorPersonId: manager.personId,
+      action: 'admin.apartment_relationship.transferred',
+      targetKind: 'apartment',
+      targetId: targetApartmentId,
+      metadata: {
+        personId: sourceRel.person_id,
+        personName: sourceRel.person_name,
+        sourceRelationshipId: sourceRel.id,
+        sourceApartmentId: sourceRel.apartment_id,
+        sourceFormattedCode: formatApartmentCode(
+          sourceRel.source_block,
+          Number(sourceRel.source_unit_number)
+        ),
+        apartmentId: targetApartmentId,
+        targetApartmentId,
+        targetFormattedCode: formatApartmentCode(targetApt.block, Number(targetApt.unit_number)),
+        newRelationshipId,
+        relationshipType: nextRelType,
+        previousRelationshipType: sourceRel.relationship_type,
+        isPrimaryContact: nextPrimary,
+        canViewFinances: nextFinance,
+        transferDate: transferIso,
+        reason,
+        financesAndRequestsPreserved: true,
+      },
+      requestId: ctx.requestId,
+      createdAt: nowIso,
+    })
+  );
+
+  const results = await env.DB.batch(statements);
+  if (Number(results[0]?.meta?.changes ?? 0) !== 1) {
+    throw new ApiHttpError(
+      409,
+      'RELATIONSHIP_NOT_ACTIVE',
+      'Source relationship was modified concurrently.'
+    );
+  }
+
+  return jsonSuccess(
+    {
+      transferred: true,
+      personId: sourceRel.person_id,
+      sourceRelationshipId: sourceRel.id,
+      sourceApartmentId: sourceRel.apartment_id,
+      newRelationshipId,
+      targetApartmentId,
+      block: targetApt.block,
+      unitNumber: Number(targetApt.unit_number),
+      relationshipType: nextRelType,
+      isPrimaryContact: nextPrimary,
+      canViewFinances: nextFinance,
+      transferDate: transferIso,
+    },
+    env,
+    ctx,
+    200
+  );
+}
+
+export async function handleAdminUpdatePerson(
+  request: Request,
+  env: Env,
+  ctx: RequestContext,
+  targetPersonId: string
+): Promise<Response> {
+  assertMethod(request, ['PATCH']);
+  if (!isSameOriginAllowed(request, env)) {
+    throw new ApiHttpError(403, 'ORIGIN_NOT_ALLOWED', 'Cross-origin request denied.');
+  }
+  const manager = await requireManager(request, env, ctx);
+
+  const body = await parseJsonBody<{
+    legalOriginalName?: unknown;
+    phone?: unknown;
+    preferredLanguage?: unknown;
+    email?: unknown;
+  }>(request);
+
+  const current = await env.DB.prepare(
+    `SELECT id, email, email_normalized, phone, legal_original_name, preferred_language
+     FROM people WHERE id = ? LIMIT 1`
+  )
+    .bind(targetPersonId)
+    .first<{
+      id: string;
+      email: string | null;
+      email_normalized: string | null;
+      phone: string | null;
+      legal_original_name: string;
+      preferred_language: string;
+    }>();
+
+  if (!current) {
+    throw new ApiHttpError(404, 'PERSON_NOT_FOUND', 'Person not found.');
+  }
+
+  const nextName =
+    body.legalOriginalName !== undefined
+      ? typeof body.legalOriginalName === 'string' && body.legalOriginalName.trim().length >= 2
+        ? body.legalOriginalName.trim().slice(0, 120)
+        : (() => {
+            throw new ApiHttpError(
+              400,
+              'VALIDATION_ERROR',
+              'legalOriginalName must be at least 2 characters.'
+            );
+          })()
+      : current.legal_original_name;
+
+  const nextPhone =
+    body.phone !== undefined
+      ? body.phone === null || body.phone === ''
+        ? null
+        : typeof body.phone === 'string'
+        ? body.phone.trim().slice(0, 40) || null
+        : (() => {
+            throw new ApiHttpError(400, 'VALIDATION_ERROR', 'phone must be a string or null.');
+          })()
+      : current.phone;
+
+  const nextLang =
+    body.preferredLanguage !== undefined
+      ? typeof body.preferredLanguage === 'string' && VALID_LANGUAGES.has(body.preferredLanguage)
+        ? body.preferredLanguage
+        : (() => {
+            throw new ApiHttpError(400, 'INVALID_LANGUAGE', 'Unsupported preferredLanguage.');
+          })()
+      : current.preferred_language;
+
+  let nextEmail = current.email;
+  let nextEmailNorm = current.email_normalized;
+  if (body.email !== undefined && typeof body.email === 'string') {
+    const normalized = normalizeEmail(body.email);
+    if (!normalized) {
+      throw new ApiHttpError(400, 'VALIDATION_ERROR', 'Valid email is required.');
+    }
+    if (normalized !== current.email_normalized) {
+      const conflict = await env.DB.prepare(
+        'SELECT id FROM people WHERE email_normalized = ? AND id != ? LIMIT 1'
+      )
+        .bind(normalized, targetPersonId)
+        .first<{ id: string }>();
+      if (conflict) {
+        throw new ApiHttpError(409, 'EMAIL_ALREADY_EXISTS', 'Another account already uses this email.');
+      }
+      nextEmail = normalized;
+      nextEmailNorm = normalized;
+    }
+  }
+
+  const nowIso = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE people
+       SET legal_original_name = ?, phone = ?, preferred_language = ?,
+           email = ?, email_normalized = ?, updated_at = ?
+       WHERE id = ?`
+    ).bind(nextName, nextPhone, nextLang, nextEmail, nextEmailNorm, nowIso, targetPersonId),
+    prepareAuditLogStatement(env, {
+      actorPersonId: manager.personId,
+      action: 'admin.person.updated',
+      targetKind: 'person',
+      targetId: targetPersonId,
+      metadata: {
+        legalOriginalName: nextName,
+        phone: nextPhone,
+        preferredLanguage: nextLang,
+        emailChanged: nextEmailNorm !== current.email_normalized,
+        previousValues: {
+          legalOriginalName: current.legal_original_name,
+          phone: current.phone,
+          preferredLanguage: current.preferred_language,
+          email: current.email,
+        },
+        newValues: {
+          legalOriginalName: nextName,
+          phone: nextPhone,
+          preferredLanguage: nextLang,
+          email: nextEmail,
+        },
+      },
+      requestId: ctx.requestId,
+      createdAt: nowIso,
+    }),
+  ]);
+
+  return jsonSuccess(
+    {
+      personId: targetPersonId,
+      legalOriginalName: nextName,
+      phone: nextPhone,
+      preferredLanguage: nextLang,
+      email: nextEmail,
+      updatedAt: nowIso,
+    },
+    env,
+    ctx,
+    200
+  );
+}
+
 

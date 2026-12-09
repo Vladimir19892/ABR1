@@ -32,6 +32,7 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
     canAccessManagement,
     canViewActiveApartmentFinances,
     announcements,
+    liveAnnouncements,
   } = useAbr1();
 
   const { t, lang, setLanguage } = useTranslation();
@@ -58,12 +59,19 @@ export function ResidentLayout({ children }: ResidentLayoutProps) {
   const activeBlock = authUser ? (activeAptLink?.block ?? null) : (demoApt?.block ?? 'A');
   const displayName = authUser?.legalOriginalName ?? displayAptCode;
   const activeBlockAudience = activeBlock === 'B' ? 'Блок B' : activeBlock === 'A' ? 'Блок A' : null;
-  const unreadCount = announcements.filter(
-    (a) =>
-      a.status === 'Опубликовано' &&
-      (a.audience === 'Все жильцы' || (activeBlockAudience !== null && a.audience === activeBlockAudience)) &&
-      !a.readByResident
-  ).length;
+  const unreadCount = authUser
+    ? liveAnnouncements.filter(
+        (a) =>
+          a.status === 'published' &&
+          (a.audience === 'all' || (activeBlock ? a.audience === activeBlock : true)) &&
+          !a.readByMe
+      ).length
+    : announcements.filter(
+        (a) =>
+          a.status === 'Опубликовано' &&
+          (a.audience === 'Все жильцы' || (activeBlockAudience !== null && a.audience === activeBlockAudience)) &&
+          !a.readByResident
+      ).length;
 
   const isPaymentsActive =
     residentRoute === 'payments' ||

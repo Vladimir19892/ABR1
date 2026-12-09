@@ -39,6 +39,7 @@ interface ActiveChargeRow {
   original_currency: FinanceCurrency;
   original_amount_minor: number;
   exchange_rate_micros: number;
+  fx_rate_date: string | null;
   amount_try_kurus: number;
   status: 'active' | 'voided';
   created_at: string;
@@ -55,6 +56,7 @@ interface PostedPaymentRow {
   original_currency: FinanceCurrency;
   original_amount_minor: number;
   exchange_rate_micros: number;
+  fx_rate_date: string | null;
   amount_try_kurus: number;
   status: 'posted' | 'reversed';
   created_at: string;
@@ -537,14 +539,14 @@ async function readSingleApartmentSnapshot(env: Env, apartmentId: string) {
     ).bind(apartmentId),
     env.DB.prepare(
       `SELECT id, charge_code, apartment_id, charge_kind, period_key, due_date, title, comment, batch_id,
-              original_currency, original_amount_minor, exchange_rate_micros, amount_try_kurus, status, created_at
+              original_currency, original_amount_minor, exchange_rate_micros, fx_rate_date, amount_try_kurus, status, created_at
        FROM charges
        WHERE apartment_id = ? AND status = 'active'
        ORDER BY due_date ASC, period_key ASC, created_at ASC, id ASC`
     ).bind(apartmentId),
     env.DB.prepare(
       `SELECT id, receipt_code, apartment_id, payment_date, period_key, method, comment,
-              original_currency, original_amount_minor, exchange_rate_micros, amount_try_kurus, status, created_at
+              original_currency, original_amount_minor, exchange_rate_micros, fx_rate_date, amount_try_kurus, status, created_at
        FROM payments
        WHERE apartment_id = ? AND status = 'posted'
        ORDER BY payment_date ASC, created_at ASC, id ASC`
@@ -611,6 +613,7 @@ export interface RecordPaymentInput {
   method: FinancePaymentMethod;
   currency?: FinanceCurrency;
   exchangeRate?: number | string;
+  fxRateDate?: string;
   amount: number | string;
   comment?: string;
 }
@@ -636,6 +639,12 @@ export async function recordPayment(
   const currency = assertValidCurrency(input.currency ?? 'TRY');
   const originalAmountMinor = parseMonetaryAmountToMinor(input.amount, 'amount');
   const exchangeRateMicros = parseExchangeRateToMicros(currency, input.exchangeRate);
+  const fxRateDate =
+    currency === 'TRY'
+      ? paymentDate
+      : input.fxRateDate
+      ? assertValidIsoDate(input.fxRateDate, 'fxRateDate')
+      : paymentDate;
   const amountTryKurus = convertMinorToTryKurus(originalAmountMinor, exchangeRateMicros);
   const comment =
     typeof input.comment === 'string' && input.comment.trim()
@@ -653,6 +662,7 @@ export async function recordPayment(
       method,
       currency,
       exchangeRateMicros,
+      fxRateDate,
       originalAmountMinor,
       comment,
     },
@@ -686,6 +696,7 @@ export async function recordPayment(
     original_currency: currency,
     original_amount_minor: originalAmountMinor,
     exchange_rate_micros: exchangeRateMicros,
+    fx_rate_date: fxRateDate,
     amount_try_kurus: amountTryKurus,
     status: 'posted',
     created_at: nowIso,
@@ -712,6 +723,7 @@ export async function recordPayment(
     originalCurrency: currency,
     originalAmountMinor,
     exchangeRateMicros,
+    fxRateDate,
     amountTryKurus,
     allocatedTryKurus,
     unallocatedTryKurus,
@@ -725,10 +737,10 @@ export async function recordPayment(
     env.DB.prepare(
       `INSERT INTO payments (
          id, receipt_code, apartment_id, payment_date, period_key, method, comment,
-         original_currency, original_amount_minor, exchange_rate_micros, amount_try_kurus,
+         original_currency, original_amount_minor, exchange_rate_micros, fx_rate_date, amount_try_kurus,
          status, reversed_at, reversed_by_person_id, reversal_reason,
          created_by_person_id, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', NULL, NULL, NULL, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', NULL, NULL, NULL, ?, ?, ?)`
     ).bind(
       paymentId,
       receiptCode,
@@ -740,6 +752,7 @@ export async function recordPayment(
       currency,
       originalAmountMinor,
       exchangeRateMicros,
+      fxRateDate,
       amountTryKurus,
       actor.personId,
       nowIso,
@@ -776,6 +789,7 @@ export async function recordPayment(
           originalCurrency: currency,
           originalAmountMinor,
           exchangeRateMicros,
+          fxRateDate,
           amountTryKurus,
           allocatedTryKurus,
           unallocatedTryKurus,
@@ -834,6 +848,7 @@ export interface CreateSingleChargeInput {
   comment?: string;
   currency?: FinanceCurrency;
   exchangeRate?: number | string;
+  fxRateDate?: string;
   amount: number | string;
 }
 
@@ -863,6 +878,12 @@ export async function createSingleCharge(
   const currency = assertValidCurrency(input.currency ?? 'TRY');
   const originalAmountMinor = parseMonetaryAmountToMinor(input.amount, 'amount');
   const exchangeRateMicros = parseExchangeRateToMicros(currency, input.exchangeRate);
+  const fxRateDate =
+    currency === 'TRY'
+      ? dueDate
+      : input.fxRateDate
+      ? assertValidIsoDate(input.fxRateDate, 'fxRateDate')
+      : dueDate;
   const amountTryKurus = convertMinorToTryKurus(originalAmountMinor, exchangeRateMicros);
   const title =
     typeof input.title === 'string' && input.title.trim()
@@ -888,6 +909,7 @@ export async function createSingleCharge(
       comment,
       currency,
       exchangeRateMicros,
+      fxRateDate,
       originalAmountMinor,
     },
   });
@@ -935,6 +957,7 @@ export async function createSingleCharge(
     original_currency: currency,
     original_amount_minor: originalAmountMinor,
     exchange_rate_micros: exchangeRateMicros,
+    fx_rate_date: fxRateDate,
     amount_try_kurus: amountTryKurus,
     status: 'active',
     created_at: nowIso,
@@ -960,6 +983,7 @@ export async function createSingleCharge(
     originalCurrency: currency,
     originalAmountMinor,
     exchangeRateMicros,
+    fxRateDate,
     amountTryKurus,
     allocatedTryKurus: autoAllocatedKurus,
     remainingTryKurus: amountTryKurus - autoAllocatedKurus,
@@ -971,10 +995,10 @@ export async function createSingleCharge(
     env.DB.prepare(
       `INSERT INTO charges (
          id, charge_code, apartment_id, charge_kind, period_key, due_date, title, comment, batch_id,
-         original_currency, original_amount_minor, exchange_rate_micros, amount_try_kurus,
+         original_currency, original_amount_minor, exchange_rate_micros, fx_rate_date, amount_try_kurus,
          status, voided_at, voided_by_person_id, void_reason,
          created_by_person_id, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'active', NULL, NULL, NULL, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 'active', NULL, NULL, NULL, ?, ?, ?)`
     ).bind(
       chargeId,
       chargeCode,
@@ -987,6 +1011,7 @@ export async function createSingleCharge(
       currency,
       originalAmountMinor,
       exchangeRateMicros,
+      fxRateDate,
       amountTryKurus,
       actor.personId,
       nowIso,
@@ -1026,6 +1051,7 @@ export async function createSingleCharge(
           originalCurrency: currency,
           originalAmountMinor,
           exchangeRateMicros,
+          fxRateDate,
           amountTryKurus,
           autoAllocatedKurus,
         },
@@ -1085,6 +1111,7 @@ export interface CreateBulkChargeInput {
   comment?: string;
   currency?: FinanceCurrency;
   exchangeRate?: number | string;
+  fxRateDate?: string;
   amount: number | string;
 }
 
@@ -1114,6 +1141,12 @@ export async function createBulkCharges(
   const currency = assertValidCurrency(input.currency ?? 'TRY');
   const originalAmountMinor = parseMonetaryAmountToMinor(input.amount, 'amount');
   const exchangeRateMicros = parseExchangeRateToMicros(currency, input.exchangeRate);
+  const fxRateDate =
+    currency === 'TRY'
+      ? dueDate
+      : input.fxRateDate
+      ? assertValidIsoDate(input.fxRateDate, 'fxRateDate')
+      : dueDate;
   const amountTryKurus = convertMinorToTryKurus(originalAmountMinor, exchangeRateMicros);
   const title =
     typeof input.title === 'string' && input.title.trim()
@@ -1139,6 +1172,7 @@ export async function createBulkCharges(
       comment,
       currency,
       exchangeRateMicros,
+      fxRateDate,
       originalAmountMinor,
     },
   });
@@ -1173,13 +1207,13 @@ export async function createBulkCharges(
     scope === 'all'
       ? env.DB.prepare(
           `SELECT id, charge_code, apartment_id, charge_kind, period_key, due_date, title, comment, batch_id,
-                  original_currency, original_amount_minor, exchange_rate_micros, amount_try_kurus, status, created_at
+                  original_currency, original_amount_minor, exchange_rate_micros, fx_rate_date, amount_try_kurus, status, created_at
            FROM charges WHERE status = 'active'
            ORDER BY due_date ASC, period_key ASC, created_at ASC, id ASC`
         )
       : env.DB.prepare(
           `SELECT c.id, c.charge_code, c.apartment_id, c.charge_kind, c.period_key, c.due_date, c.title, c.comment, c.batch_id,
-                  c.original_currency, c.original_amount_minor, c.exchange_rate_micros, c.amount_try_kurus, c.status, c.created_at
+                  c.original_currency, c.original_amount_minor, c.exchange_rate_micros, c.fx_rate_date, c.amount_try_kurus, c.status, c.created_at
            FROM charges c
            INNER JOIN apartments a ON a.id = c.apartment_id
            WHERE a.block = ? AND c.status = 'active'
@@ -1189,13 +1223,13 @@ export async function createBulkCharges(
     scope === 'all'
       ? env.DB.prepare(
           `SELECT id, receipt_code, apartment_id, payment_date, period_key, method, comment,
-                  original_currency, original_amount_minor, exchange_rate_micros, amount_try_kurus, status, created_at
+                  original_currency, original_amount_minor, exchange_rate_micros, fx_rate_date, amount_try_kurus, status, created_at
            FROM payments WHERE status = 'posted'
            ORDER BY payment_date ASC, created_at ASC, id ASC`
         )
       : env.DB.prepare(
           `SELECT p.id, p.receipt_code, p.apartment_id, p.payment_date, p.period_key, p.method, p.comment,
-                  p.original_currency, p.original_amount_minor, p.exchange_rate_micros, p.amount_try_kurus, p.status, p.created_at
+                  p.original_currency, p.original_amount_minor, p.exchange_rate_micros, p.fx_rate_date, p.amount_try_kurus, p.status, p.created_at
            FROM payments p
            INNER JOIN apartments a ON a.id = p.apartment_id
            WHERE a.block = ? AND p.status = 'posted'
@@ -1314,6 +1348,7 @@ export async function createBulkCharges(
       original_currency: currency,
       original_amount_minor: originalAmountMinor,
       exchange_rate_micros: exchangeRateMicros,
+      fx_rate_date: fxRateDate,
       amount_try_kurus: amountTryKurus,
       status: 'active',
       created_at: nowIso,
@@ -1333,10 +1368,10 @@ export async function createBulkCharges(
       env.DB.prepare(
         `INSERT INTO charges (
            id, charge_code, apartment_id, charge_kind, period_key, due_date, title, comment, batch_id,
-           original_currency, original_amount_minor, exchange_rate_micros, amount_try_kurus,
+           original_currency, original_amount_minor, exchange_rate_micros, fx_rate_date, amount_try_kurus,
            status, voided_at, voided_by_person_id, void_reason,
            created_by_person_id, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, NULL, NULL, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, NULL, NULL, ?, ?, ?)`
       ).bind(
         chargeId,
         chargeCode,
@@ -1350,6 +1385,7 @@ export async function createBulkCharges(
         currency,
         originalAmountMinor,
         exchangeRateMicros,
+        fxRateDate,
         amountTryKurus,
         actor.personId,
         nowIso,
@@ -1370,6 +1406,7 @@ export async function createBulkCharges(
     originalCurrency: currency,
     originalAmountMinor,
     exchangeRateMicros,
+    fxRateDate,
     amountPerAptTryKurus: amountTryKurus,
     totalChargedTryKurus: amountTryKurus * apartments.length,
     totalAutoAllocatedTryKurus: totalAutoAllocatedKurus,
@@ -1416,6 +1453,7 @@ export async function createBulkCharges(
           originalCurrency: currency,
           originalAmountMinor,
           exchangeRateMicros,
+          fxRateDate,
           amountTryKurus,
           totalAutoAllocatedKurus,
         },
@@ -1796,6 +1834,7 @@ export interface CreateExpenseInput {
   method: FinancePaymentMethod;
   currency?: FinanceCurrency;
   exchangeRate?: number | string;
+  fxRateDate?: string;
   amount: number | string;
 }
 
@@ -1825,6 +1864,12 @@ export async function createExpense(
   const currency = assertValidCurrency(input.currency ?? 'TRY');
   const originalAmountMinor = parseMonetaryAmountToMinor(input.amount, 'amount');
   const exchangeRateMicros = parseExchangeRateToMicros(currency, input.exchangeRate);
+  const fxRateDate =
+    currency === 'TRY'
+      ? expenseDate
+      : input.fxRateDate
+      ? assertValidIsoDate(input.fxRateDate, 'fxRateDate')
+      : expenseDate;
   const amountTryKurus = convertMinorToTryKurus(originalAmountMinor, exchangeRateMicros);
   const comment =
     typeof input.comment === 'string' && input.comment.trim()
@@ -1844,6 +1889,7 @@ export async function createExpense(
       method,
       currency,
       exchangeRateMicros,
+      fxRateDate,
       originalAmountMinor,
     },
   });
@@ -1883,6 +1929,7 @@ export async function createExpense(
     originalCurrency: currency,
     originalAmountMinor,
     exchangeRateMicros,
+    fxRateDate,
     amountTryKurus,
   };
 
@@ -1891,10 +1938,10 @@ export async function createExpense(
       env.DB.prepare(
         `INSERT INTO expenses (
            id, expense_code, category_code, expense_date, period_key, title, comment, method,
-           original_currency, original_amount_minor, exchange_rate_micros, amount_try_kurus,
+           original_currency, original_amount_minor, exchange_rate_micros, fx_rate_date, amount_try_kurus,
            status, reversed_at, reversed_by_person_id, reversal_reason,
            created_by_person_id, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', NULL, NULL, NULL, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'posted', NULL, NULL, NULL, ?, ?, ?)`
       ).bind(
         expenseId,
         expenseCode,
@@ -1907,6 +1954,7 @@ export async function createExpense(
         currency,
         originalAmountMinor,
         exchangeRateMicros,
+        fxRateDate,
         amountTryKurus,
         actor.personId,
         nowIso,
@@ -1938,6 +1986,7 @@ export async function createExpense(
           originalCurrency: currency,
           originalAmountMinor,
           exchangeRateMicros,
+          fxRateDate,
           amountTryKurus,
           method,
         },
@@ -2262,63 +2311,113 @@ function buildRecentMonthKeys(count = 6): string[] {
   return keys;
 }
 
-export async function getFinanceApartments(env: Env) {
-  const currentYear = getIstanbulPeriodKey().slice(0, 4);
+function buildPeriodSqlFilter(periodFilter?: string): { condition: string; bindings: string[] } {
+  const trimmed = (periodFilter || '').trim();
+  if (!trimmed || trimmed === 'all') {
+    return { condition: '1 = 1', bindings: [] };
+  }
+  if (PERIOD_KEY_RE.test(trimmed)) {
+    return { condition: 'period_key = ?', bindings: [trimmed] };
+  }
+  if (/^\d{4}-Q[1-4]$/.test(trimmed)) {
+    const yr = trimmed.slice(0, 4);
+    const q = Number(trimmed.slice(6));
+    const startMonth = String((q - 1) * 3 + 1).padStart(2, '0');
+    const endMonth = String(q * 3).padStart(2, '0');
+    return {
+      condition: 'period_key >= ? AND period_key <= ?',
+      bindings: [`${yr}-${startMonth}`, `${yr}-${endMonth}`],
+    };
+  }
+  if (/^\d{4}$/.test(trimmed)) {
+    return { condition: 'substr(period_key, 1, 4) = ?', bindings: [trimmed] };
+  }
+  return { condition: '1 = 1', bindings: [] };
+}
 
-  const [settings, aptRes, peopleRes, chargeRes, paymentRes, allocRes, openChargesRes, reminderRes] =
-    await env.DB.batch([
-      env.DB.prepare(
-        `SELECT key, value FROM system_metadata WHERE key = 'default_aidat' LIMIT 1`
-      ),
-      env.DB.prepare(
-        'SELECT id, block, unit_number, floor, layout, occupancy_status FROM apartments ORDER BY block ASC, unit_number ASC'
-      ),
-      env.DB.prepare(
-        `SELECT pa.apartment_id, pa.relationship_type, pa.is_primary_contact, p.legal_original_name
-         FROM person_apartments pa
-         INNER JOIN people p ON p.id = pa.person_id
-         WHERE pa.is_active = 1
-         ORDER BY pa.is_primary_contact DESC, p.legal_original_name ASC`
-      ),
-      env.DB.prepare(
-        `SELECT apartment_id,
-                SUM(amount_try_kurus) AS total_kurus,
-                SUM(CASE WHEN substr(period_key, 1, 4) = ? THEN amount_try_kurus ELSE 0 END) AS year_kurus
-         FROM charges
-         WHERE status = 'active'
-         GROUP BY apartment_id`
-      ).bind(currentYear),
-      env.DB.prepare(
-        `SELECT apartment_id,
-                SUM(amount_try_kurus) AS total_kurus,
-                SUM(CASE WHEN substr(period_key, 1, 4) = ? THEN amount_try_kurus ELSE 0 END) AS year_kurus,
-                MAX(payment_date) AS last_payment_date
-         FROM payments
-         WHERE status = 'posted'
-         GROUP BY apartment_id`
-      ).bind(currentYear),
-      env.DB.prepare(
-        `SELECT apartment_id, SUM(amount_try_kurus) AS allocated_kurus
-         FROM payment_allocations
-         WHERE status = 'active'
-         GROUP BY apartment_id`
-      ),
-      env.DB.prepare(
-        `SELECT c.id, c.apartment_id, c.period_key, c.due_date, c.amount_try_kurus,
-                COALESCE(SUM(CASE WHEN pa.status = 'active' THEN pa.amount_try_kurus ELSE 0 END), 0) AS allocated_kurus
-         FROM charges c
-         LEFT JOIN payment_allocations pa ON pa.charge_id = c.id AND pa.status = 'active'
-         WHERE c.status = 'active'
-         GROUP BY c.id
-         HAVING allocated_kurus < c.amount_try_kurus`
-      ),
-      env.DB.prepare(
-        `SELECT target_id AS apartment_id, MAX(created_at) AS last_reminder_at
-         FROM audit_log
-         WHERE action = 'finance.debt_reminder.recorded' AND target_kind = 'apartment'
-         GROUP BY target_id`
-      ),
-    ]);
+export async function getFinanceApartments(env: Env, periodFilter?: string) {
+  const currentYear = getIstanbulPeriodKey().slice(0, 4);
+  const periodScope = buildPeriodSqlFilter(periodFilter);
+
+  const periodChargeStmt = env.DB.prepare(
+    `SELECT apartment_id, COALESCE(SUM(amount_try_kurus), 0) AS period_kurus
+     FROM charges
+     WHERE status = 'active' AND ${periodScope.condition}
+     GROUP BY apartment_id`
+  );
+  const periodPayStmt = env.DB.prepare(
+    `SELECT apartment_id, COALESCE(SUM(amount_try_kurus), 0) AS period_kurus
+     FROM payments
+     WHERE status = 'posted' AND ${periodScope.condition}
+     GROUP BY apartment_id`
+  );
+
+  const [
+    settings,
+    aptRes,
+    peopleRes,
+    chargeRes,
+    paymentRes,
+    allocRes,
+    openChargesRes,
+    reminderRes,
+    periodChargeRes,
+    periodPayRes,
+  ] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT key, value FROM system_metadata WHERE key = 'default_aidat' LIMIT 1`
+    ),
+    env.DB.prepare(
+      'SELECT id, block, unit_number, floor, layout, occupancy_status FROM apartments ORDER BY block ASC, unit_number ASC'
+    ),
+    env.DB.prepare(
+      `SELECT pa.apartment_id, pa.relationship_type, pa.is_primary_contact, p.legal_original_name
+       FROM person_apartments pa
+       INNER JOIN people p ON p.id = pa.person_id
+       WHERE pa.is_active = 1
+       ORDER BY pa.is_primary_contact DESC, p.legal_original_name ASC`
+    ),
+    env.DB.prepare(
+      `SELECT apartment_id,
+              SUM(amount_try_kurus) AS total_kurus,
+              SUM(CASE WHEN substr(period_key, 1, 4) = ? THEN amount_try_kurus ELSE 0 END) AS year_kurus
+       FROM charges
+       WHERE status = 'active'
+       GROUP BY apartment_id`
+    ).bind(currentYear),
+    env.DB.prepare(
+      `SELECT apartment_id,
+              SUM(amount_try_kurus) AS total_kurus,
+              SUM(CASE WHEN substr(period_key, 1, 4) = ? THEN amount_try_kurus ELSE 0 END) AS year_kurus,
+              MAX(payment_date) AS last_payment_date
+       FROM payments
+       WHERE status = 'posted'
+       GROUP BY apartment_id`
+    ).bind(currentYear),
+    env.DB.prepare(
+      `SELECT apartment_id, SUM(amount_try_kurus) AS allocated_kurus
+       FROM payment_allocations
+       WHERE status = 'active'
+       GROUP BY apartment_id`
+    ),
+    env.DB.prepare(
+      `SELECT c.id, c.apartment_id, c.period_key, c.due_date, c.amount_try_kurus,
+              COALESCE(SUM(CASE WHEN pa.status = 'active' THEN pa.amount_try_kurus ELSE 0 END), 0) AS allocated_kurus
+       FROM charges c
+       LEFT JOIN payment_allocations pa ON pa.charge_id = c.id AND pa.status = 'active'
+       WHERE c.status = 'active'
+       GROUP BY c.id
+       HAVING allocated_kurus < c.amount_try_kurus`
+    ),
+    env.DB.prepare(
+      `SELECT target_id AS apartment_id, MAX(created_at) AS last_reminder_at
+       FROM audit_log
+       WHERE action = 'finance.debt_reminder.recorded' AND target_kind = 'apartment'
+       GROUP BY target_id`
+    ),
+    periodScope.bindings.length > 0 ? periodChargeStmt.bind(...periodScope.bindings) : periodChargeStmt,
+    periodScope.bindings.length > 0 ? periodPayStmt.bind(...periodScope.bindings) : periodPayStmt,
+  ]);
 
   const defaultAidatRow = (settings.results?.[0] as { value?: string } | undefined)?.value;
   const aidatTry = Number(defaultAidatRow ?? '2400');
@@ -2327,11 +2426,13 @@ export async function getFinanceApartments(env: Env) {
 
   const ownersByApt = new Map<string, string[]>();
   const occupantsByApt = new Map<string, string[]>();
+  const activePeopleSet = new Set<string>();
   for (const row of (peopleRes.results ?? []) as Array<{
     apartment_id: string;
     relationship_type: string;
     legal_original_name: string;
   }>) {
+    activePeopleSet.add(row.apartment_id);
     if (row.relationship_type === 'owner' || row.relationship_type === 'co_owner') {
       const arr = ownersByApt.get(row.apartment_id) ?? [];
       arr.push(row.legal_original_name);
@@ -2370,6 +2471,22 @@ export async function getFinanceApartments(env: Env) {
       year: Number(r.year_kurus ?? 0),
       lastDate: r.last_payment_date ?? null,
     });
+  }
+
+  const periodChargesMap = new Map<string, number>();
+  for (const r of (periodChargeRes.results ?? []) as Array<{
+    apartment_id: string;
+    period_kurus: number;
+  }>) {
+    periodChargesMap.set(r.apartment_id, Number(r.period_kurus ?? 0));
+  }
+
+  const periodPaysMap = new Map<string, number>();
+  for (const r of (periodPayRes.results ?? []) as Array<{
+    apartment_id: string;
+    period_kurus: number;
+  }>) {
+    periodPaysMap.set(r.apartment_id, Number(r.period_kurus ?? 0));
   }
 
   const allocMap = new Map<string, number>();
@@ -2415,6 +2532,14 @@ export async function getFinanceApartments(env: Env) {
     const advanceKurus = Math.max(0, p.total - allocated);
     const balanceKurus = c.total - p.total; // > 0 debt, < 0 credit/advance
     const overdueMonths = outstandingKurus > 0 ? openPeriodsByApt.get(apt.id)?.size ?? 1 : 0;
+    const chargedPeriodKurus = periodChargesMap.get(apt.id) ?? 0;
+    const paidPeriodKurus = periodPaysMap.get(apt.id) ?? 0;
+    const hasActiveLink = activePeopleSet.has(apt.id);
+    const occ = apt.occupancy_status ?? 'unknown';
+    const isOccupied =
+      occ === 'owner_occupied' ||
+      occ === 'rented' ||
+      (occ === 'unknown' && hasActiveLink);
 
     return {
       apartmentId: apt.id,
@@ -2422,14 +2547,18 @@ export async function getFinanceApartments(env: Env) {
       unitNumber: apt.unit_number,
       floor: apt.floor,
       layout: apt.layout,
-      occupancyStatus: apt.occupancy_status ?? 'unknown',
+      occupancyStatus: occ,
+      isOccupied,
       ownerName: (ownersByApt.get(apt.id) ?? []).join(', ') || null,
       occupantName: (occupantsByApt.get(apt.id) ?? []).join(', ') || null,
       defaultAidatKurus,
       chargedTotalKurus: c.total,
       chargedYearKurus: c.year,
+      chargedPeriodKurus,
       paidTotalKurus: p.total,
       paidYearKurus: p.year,
+      paidPeriodKurus,
+      periodBalanceKurus: chargedPeriodKurus - paidPeriodKurus,
       allocatedKurus: allocated,
       outstandingKurus,
       advanceKurus,
@@ -2448,26 +2577,13 @@ export async function getFinanceApartments(env: Env) {
 }
 
 export async function getFinanceSummary(env: Env, periodFilter?: string) {
-  const { apartments, defaultAidatKurus, year } = await getFinanceApartments(env);
+  const { apartments, defaultAidatKurus, year } = await getFinanceApartments(env, periodFilter);
   const currentPeriod = getIstanbulPeriodKey();
   const normalizedFilter = (periodFilter || currentPeriod).trim();
 
-  let periodSqlCondition = '1 = 1';
-  const periodBindings: string[] = [];
-  if (PERIOD_KEY_RE.test(normalizedFilter)) {
-    periodSqlCondition = 'period_key = ?';
-    periodBindings.push(normalizedFilter);
-  } else if (/^\d{4}-Q[1-4]$/.test(normalizedFilter)) {
-    const yr = normalizedFilter.slice(0, 4);
-    const q = Number(normalizedFilter.slice(6));
-    const startMonth = String((q - 1) * 3 + 1).padStart(2, '0');
-    const endMonth = String(q * 3).padStart(2, '0');
-    periodSqlCondition = 'period_key >= ? AND period_key <= ?';
-    periodBindings.push(`${yr}-${startMonth}`, `${yr}-${endMonth}`);
-  } else if (/^\d{4}$/.test(normalizedFilter)) {
-    periodSqlCondition = 'substr(period_key, 1, 4) = ?';
-    periodBindings.push(normalizedFilter);
-  }
+  const periodScope = buildPeriodSqlFilter(normalizedFilter);
+  const periodSqlCondition = periodScope.condition;
+  const periodBindings = periodScope.bindings;
 
   const chargedStmt = env.DB.prepare(
     `SELECT COALESCE(SUM(amount_try_kurus), 0) AS total_kurus
@@ -2550,6 +2666,10 @@ export async function getFinanceSummary(env: Env, periodFilter?: string) {
     expenseKurus: expByPeriod.get(key) ?? 0,
   }));
 
+  const blockACount = apartments.filter((a) => a.block === 'A').length;
+  const blockBCount = apartments.filter((a) => a.block === 'B').length;
+  const occupiedApartmentsCount = apartments.filter((a) => a.isOccupied).length;
+
   return {
     year,
     currentPeriod,
@@ -2557,6 +2677,9 @@ export async function getFinanceSummary(env: Env, periodFilter?: string) {
     defaultAidatKurus,
     kpis: {
       totalApartments: apartments.length,
+      occupiedApartmentsCount,
+      blockACount,
+      blockBCount,
       chargedPeriodKurus: Number(
         (periodChargedRow.results?.[0] as { total_kurus?: number } | undefined)?.total_kurus ?? 0
       ),
@@ -2597,7 +2720,7 @@ export async function getApartmentFinanceDetail(env: Env, apartmentId: string) {
     loadSystemFinanceSettings(env),
     env.DB.prepare(
       `SELECT c.id, c.charge_code, c.apartment_id, c.charge_kind, c.period_key, c.due_date, c.title, c.comment,
-              c.original_currency, c.original_amount_minor, c.exchange_rate_micros, c.amount_try_kurus,
+              c.original_currency, c.original_amount_minor, c.exchange_rate_micros, c.fx_rate_date, c.amount_try_kurus,
               c.status, c.voided_at, c.void_reason, c.created_at,
               p.legal_original_name AS created_by_name
        FROM charges c
@@ -2609,7 +2732,7 @@ export async function getApartmentFinanceDetail(env: Env, apartmentId: string) {
       .all<Record<string, unknown>>(),
     env.DB.prepare(
       `SELECT pay.id, pay.receipt_code, pay.apartment_id, pay.payment_date, pay.period_key, pay.method, pay.comment,
-              pay.original_currency, pay.original_amount_minor, pay.exchange_rate_micros, pay.amount_try_kurus,
+              pay.original_currency, pay.original_amount_minor, pay.exchange_rate_micros, pay.fx_rate_date, pay.amount_try_kurus,
               pay.status, pay.reversed_at, pay.reversal_reason, pay.created_at,
               p.legal_original_name AS created_by_name
        FROM payments pay
@@ -2676,19 +2799,21 @@ export async function getApartmentFinanceDetail(env: Env, apartmentId: string) {
       }
     }
 
+    const dueDate = String(row.due_date);
     return {
       id,
       code: String(row.charge_code),
       apartmentId: String(row.apartment_id),
       chargeKind: String(row.charge_kind) as FinanceChargeKind,
       periodKey: String(row.period_key),
-      date: String(row.due_date),
-      dueDate: String(row.due_date),
+      date: dueDate,
+      dueDate,
       title: String(row.title),
       comment: (row.comment as string | null) ?? null,
       originalCurrency: String(row.original_currency) as FinanceCurrency,
       originalAmountMinor: Number(row.original_amount_minor),
       exchangeRateMicros: Number(row.exchange_rate_micros),
+      fxRateDate: (row.fx_rate_date as string | null) ?? dueDate,
       amountTryKurus,
       allocatedTryKurus,
       remainingTryKurus,
@@ -2724,18 +2849,20 @@ export async function getApartmentFinanceDetail(env: Env, apartmentId: string) {
       }
     }
 
+    const paymentDate = String(row.payment_date);
     return {
       id,
       code: String(row.receipt_code),
       apartmentId: String(row.apartment_id),
-      date: String(row.payment_date),
-      paymentDate: String(row.payment_date),
+      date: paymentDate,
+      paymentDate,
       periodKey: String(row.period_key),
       method: String(row.method) as FinancePaymentMethod,
       comment: (row.comment as string | null) ?? null,
       originalCurrency: String(row.original_currency) as FinanceCurrency,
       originalAmountMinor: Number(row.original_amount_minor),
       exchangeRateMicros: Number(row.exchange_rate_micros),
+      fxRateDate: (row.fx_rate_date as string | null) ?? paymentDate,
       amountTryKurus,
       allocatedTryKurus,
       unallocatedTryKurus,
@@ -2760,6 +2887,7 @@ export async function getApartmentFinanceDetail(env: Env, apartmentId: string) {
       originalCurrency: c.originalCurrency,
       originalAmountMinor: c.originalAmountMinor,
       exchangeRateMicros: c.exchangeRateMicros,
+      fxRateDate: c.fxRateDate,
       amountTryKurus: c.amountTryKurus,
       allocatedTryKurus: c.allocatedTryKurus,
       remainingTryKurus: c.remainingTryKurus,
@@ -2780,6 +2908,7 @@ export async function getApartmentFinanceDetail(env: Env, apartmentId: string) {
       originalCurrency: p.originalCurrency,
       originalAmountMinor: p.originalAmountMinor,
       exchangeRateMicros: p.exchangeRateMicros,
+      fxRateDate: p.fxRateDate,
       amountTryKurus: p.amountTryKurus,
       allocatedTryKurus: p.allocatedTryKurus,
       unallocatedTryKurus: p.unallocatedTryKurus,
@@ -2851,7 +2980,7 @@ export async function getFinanceLedger(
   const [chargesRes, paymentsRes, expensesRes, allocsRes, catsRes] = await env.DB.batch([
     env.DB.prepare(
       `SELECT c.id, c.charge_code, c.apartment_id, a.block, a.unit_number, c.charge_kind, c.period_key, c.due_date, c.title, c.comment,
-              c.original_currency, c.original_amount_minor, c.exchange_rate_micros, c.amount_try_kurus,
+              c.original_currency, c.original_amount_minor, c.exchange_rate_micros, c.fx_rate_date, c.amount_try_kurus,
               c.status, c.void_reason, c.created_at, p.legal_original_name AS created_by_name
        FROM charges c
        INNER JOIN apartments a ON a.id = c.apartment_id
@@ -2861,7 +2990,7 @@ export async function getFinanceLedger(
     ),
     env.DB.prepare(
       `SELECT pay.id, pay.receipt_code, pay.apartment_id, a.block, a.unit_number, pay.payment_date, pay.period_key, pay.method, pay.comment,
-              pay.original_currency, pay.original_amount_minor, pay.exchange_rate_micros, pay.amount_try_kurus,
+              pay.original_currency, pay.original_amount_minor, pay.exchange_rate_micros, pay.fx_rate_date, pay.amount_try_kurus,
               pay.status, pay.reversal_reason, pay.created_at, p.legal_original_name AS created_by_name
        FROM payments pay
        INNER JOIN apartments a ON a.id = pay.apartment_id
@@ -2871,7 +3000,7 @@ export async function getFinanceLedger(
     ),
     env.DB.prepare(
       `SELECT e.id, e.expense_code, e.category_code, e.expense_date, e.period_key, e.title, e.comment, e.method,
-              e.original_currency, e.original_amount_minor, e.exchange_rate_micros, e.amount_try_kurus,
+              e.original_currency, e.original_amount_minor, e.exchange_rate_micros, e.fx_rate_date, e.amount_try_kurus,
               e.status, e.reversal_reason, e.created_at, p.legal_original_name AS created_by_name
        FROM expenses e
        LEFT JOIN people p ON p.id = e.created_by_person_id
@@ -2909,6 +3038,7 @@ export async function getFinanceLedger(
       const status = String(r.status) as 'active' | 'voided';
       const allocated = status === 'active' ? allocByCharge.get(id) ?? 0 : 0;
       const chargeKind = String(r.charge_kind) as FinanceChargeKind;
+      const dueDate = String(r.due_date);
       return {
         id,
         code: String(r.charge_code),
@@ -2918,7 +3048,7 @@ export async function getFinanceLedger(
         apartmentId: String(r.apartment_id),
         block: String(r.block) as 'A' | 'B' | 'COMPLEX',
         unitNumber: Number(r.unit_number),
-        date: String(r.due_date),
+        date: dueDate,
         periodKey: String(r.period_key),
         categoryCode: chargeKind === 'monthly_aidat' ? 'aidat' : 'additional',
         title: String(r.title),
@@ -2927,6 +3057,7 @@ export async function getFinanceLedger(
         originalCurrency: String(r.original_currency) as FinanceCurrency,
         originalAmountMinor: Number(r.original_amount_minor),
         exchangeRateMicros: Number(r.exchange_rate_micros),
+        fxRateDate: (r.fx_rate_date as string | null) ?? dueDate,
         amountTryKurus,
         allocatedTryKurus: allocated,
         remainingTryKurus: status === 'active' ? Math.max(0, amountTryKurus - allocated) : 0,
@@ -2941,6 +3072,7 @@ export async function getFinanceLedger(
       const amountTryKurus = Number(r.amount_try_kurus);
       const status = String(r.status) as 'posted' | 'reversed';
       const allocated = status === 'posted' ? allocByPayment.get(id) ?? 0 : 0;
+      const paymentDate = String(r.payment_date);
       return {
         id,
         code: String(r.receipt_code),
@@ -2950,7 +3082,7 @@ export async function getFinanceLedger(
         apartmentId: String(r.apartment_id),
         block: String(r.block) as 'A' | 'B' | 'COMPLEX',
         unitNumber: Number(r.unit_number),
-        date: String(r.payment_date),
+        date: paymentDate,
         periodKey: String(r.period_key),
         categoryCode: 'payment',
         title: String(r.receipt_code),
@@ -2959,6 +3091,7 @@ export async function getFinanceLedger(
         originalCurrency: String(r.original_currency) as FinanceCurrency,
         originalAmountMinor: Number(r.original_amount_minor),
         exchangeRateMicros: Number(r.exchange_rate_micros),
+        fxRateDate: (r.fx_rate_date as string | null) ?? paymentDate,
         amountTryKurus,
         allocatedTryKurus: allocated,
         unallocatedTryKurus: status === 'posted' ? Math.max(0, amountTryKurus - allocated) : 0,
@@ -2968,31 +3101,35 @@ export async function getFinanceLedger(
         createdAt: String(r.created_at),
       };
     }),
-    ...((expensesRes.results ?? []) as Array<Record<string, unknown>>).map((r) => ({
-      id: String(r.id),
-      code: String(r.expense_code),
-      entryType: 'expense' as const,
-      kind: 'expense' as const,
-      chargeKind: null,
-      apartmentId: null,
-      block: 'COMPLEX' as const,
-      unitNumber: null,
-      date: String(r.expense_date),
-      periodKey: String(r.period_key),
-      categoryCode: String(r.category_code),
-      title: String(r.title),
-      comment: (r.comment as string | null) ?? null,
-      method: String(r.method),
-      originalCurrency: String(r.original_currency) as FinanceCurrency,
-      originalAmountMinor: Number(r.original_amount_minor),
-      exchangeRateMicros: Number(r.exchange_rate_micros),
-      amountTryKurus: Number(r.amount_try_kurus),
-      allocatedTryKurus: 0,
-      status: String(r.status) as 'posted' | 'reversed',
-      reason: (r.reversal_reason as string | null) ?? null,
-      createdByName: (r.created_by_name as string | null) ?? null,
-      createdAt: String(r.created_at),
-    })),
+    ...((expensesRes.results ?? []) as Array<Record<string, unknown>>).map((r) => {
+      const expenseDate = String(r.expense_date);
+      return {
+        id: String(r.id),
+        code: String(r.expense_code),
+        entryType: 'expense' as const,
+        kind: 'expense' as const,
+        chargeKind: null,
+        apartmentId: null,
+        block: 'COMPLEX' as const,
+        unitNumber: null,
+        date: expenseDate,
+        periodKey: String(r.period_key),
+        categoryCode: String(r.category_code),
+        title: String(r.title),
+        comment: (r.comment as string | null) ?? null,
+        method: String(r.method),
+        originalCurrency: String(r.original_currency) as FinanceCurrency,
+        originalAmountMinor: Number(r.original_amount_minor),
+        exchangeRateMicros: Number(r.exchange_rate_micros),
+        fxRateDate: (r.fx_rate_date as string | null) ?? expenseDate,
+        amountTryKurus: Number(r.amount_try_kurus),
+        allocatedTryKurus: 0,
+        status: String(r.status) as 'posted' | 'reversed',
+        reason: (r.reversal_reason as string | null) ?? null,
+        createdByName: (r.created_by_name as string | null) ?? null,
+        createdAt: String(r.created_at),
+      };
+    }),
   ]
     .filter((item) => {
       if (!includeReversed && (item.status === 'voided' || item.status === 'reversed')) {
@@ -3081,6 +3218,7 @@ export async function getTransactionDetail(
     }));
     const allocatedTryKurus =
       row.status === 'active' ? allocations.reduce((s, a) => s + a.amountTryKurus, 0) : 0;
+    const dueDate = String(row.due_date);
 
     return {
       entryType: 'charge' as const,
@@ -3090,13 +3228,14 @@ export async function getTransactionDetail(
       block: String(row.block) as 'A' | 'B',
       unitNumber: Number(row.unit_number),
       chargeKind: String(row.charge_kind) as FinanceChargeKind,
-      date: String(row.due_date),
+      date: dueDate,
       periodKey: String(row.period_key),
       title: String(row.title),
       comment: (row.comment as string | null) ?? null,
       originalCurrency: String(row.original_currency) as FinanceCurrency,
       originalAmountMinor: Number(row.original_amount_minor),
       exchangeRateMicros: Number(row.exchange_rate_micros),
+      fxRateDate: (row.fx_rate_date as string | null) ?? dueDate,
       amountTryKurus: Number(row.amount_try_kurus),
       allocatedTryKurus,
       remainingTryKurus:
@@ -3146,6 +3285,7 @@ export async function getTransactionDetail(
     }));
     const allocatedTryKurus =
       row.status === 'posted' ? allocations.reduce((s, a) => s + a.amountTryKurus, 0) : 0;
+    const paymentDate = String(row.payment_date);
 
     return {
       entryType: 'payment' as const,
@@ -3155,13 +3295,14 @@ export async function getTransactionDetail(
       block: String(row.block) as 'A' | 'B',
       unitNumber: Number(row.unit_number),
       method: String(row.method) as FinancePaymentMethod,
-      date: String(row.payment_date),
+      date: paymentDate,
       periodKey: String(row.period_key),
       title: String(row.receipt_code),
       comment: (row.comment as string | null) ?? null,
       originalCurrency: String(row.original_currency) as FinanceCurrency,
       originalAmountMinor: Number(row.original_amount_minor),
       exchangeRateMicros: Number(row.exchange_rate_micros),
+      fxRateDate: (row.fx_rate_date as string | null) ?? paymentDate,
       amountTryKurus: Number(row.amount_try_kurus),
       allocatedTryKurus,
       unallocatedTryKurus:
@@ -3186,6 +3327,7 @@ export async function getTransactionDetail(
   if (!row) {
     throw new ApiHttpError(404, 'TRANSACTION_NOT_FOUND', 'Expense not found.');
   }
+  const expenseDate = String(row.expense_date);
 
   return {
     entryType: 'expense' as const,
@@ -3195,13 +3337,14 @@ export async function getTransactionDetail(
     block: 'COMPLEX' as const,
     categoryCode: String(row.category_code),
     method: String(row.method) as FinancePaymentMethod,
-    date: String(row.expense_date),
+    date: expenseDate,
     periodKey: String(row.period_key),
     title: String(row.title),
     comment: (row.comment as string | null) ?? null,
     originalCurrency: String(row.original_currency) as FinanceCurrency,
     originalAmountMinor: Number(row.original_amount_minor),
     exchangeRateMicros: Number(row.exchange_rate_micros),
+    fxRateDate: (row.fx_rate_date as string | null) ?? expenseDate,
     amountTryKurus: Number(row.amount_try_kurus),
     status: String(row.status) as 'posted' | 'reversed',
     reason: (row.reversal_reason as string | null) ?? null,

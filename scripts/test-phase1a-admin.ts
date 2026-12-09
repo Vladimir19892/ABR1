@@ -844,8 +844,8 @@ async function main(): Promise<void> {
     });
 
     await check('UI ManagementSettings: No Reset Demo Button, Real D1 Staff & Real Audit Log', async () => {
-      // Navigate to Settings (last item in sidebar nav)
-      await page.locator('aside nav button').last().click();
+      // Navigate to Settings
+      await page.locator('aside nav [data-testid="mgmt-nav-settings"]').click();
       await page.waitForSelector('[data-testid="management-settings-root"]');
       await page.waitForSelector('[data-testid="settings-staff-list"]');
       await page.waitForSelector('[data-testid="settings-audit-card"]');

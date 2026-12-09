@@ -22,11 +22,45 @@ export interface AuthenticatedApartmentAccess {
   validTo: string | null;
 }
 
+export interface NotificationPrefs {
+  charges: boolean;
+  payments: boolean;
+  requests: boolean;
+  announcements: boolean;
+  documents: boolean;
+}
+
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = {
+  charges: true,
+  payments: true,
+  requests: true,
+  announcements: true,
+  documents: true,
+};
+
+export function parseNotificationPrefs(rawJson: string | null | undefined): NotificationPrefs {
+  if (!rawJson) return { ...DEFAULT_NOTIFICATION_PREFS };
+  try {
+    const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+    return {
+      charges: typeof parsed.charges === 'boolean' ? parsed.charges : true,
+      payments: typeof parsed.payments === 'boolean' ? parsed.payments : true,
+      requests: typeof parsed.requests === 'boolean' ? parsed.requests : true,
+      announcements: typeof parsed.announcements === 'boolean' ? parsed.announcements : true,
+      documents: typeof parsed.documents === 'boolean' ? parsed.documents : true,
+    };
+  } catch {
+    return { ...DEFAULT_NOTIFICATION_PREFS };
+  }
+}
+
 export interface AuthenticatedActor {
   personId: string;
   email: string | null;
+  phone: string | null;
   legalOriginalName: string;
   preferredLanguage: string;
+  notificationPrefs: NotificationPrefs;
   status: 'invited' | 'active' | 'suspended';
   roles: SystemRole[];
   apartments: AuthenticatedApartmentAccess[];
@@ -41,7 +75,7 @@ export async function loadActorByPersonId(
   session: ActiveSession
 ): Promise<AuthenticatedActor | null> {
   const person = await env.DB.prepare(
-    `SELECT id, email, legal_original_name, preferred_language, status
+    `SELECT id, email, phone, legal_original_name, preferred_language, notification_prefs_json, status
      FROM people
      WHERE id = ?
      LIMIT 1`
@@ -50,8 +84,10 @@ export async function loadActorByPersonId(
     .first<{
       id: string;
       email: string | null;
+      phone: string | null;
       legal_original_name: string;
       preferred_language: string;
+      notification_prefs_json: string | null;
       status: 'invited' | 'active' | 'suspended';
     }>();
 
@@ -123,8 +159,10 @@ export async function loadActorByPersonId(
   return {
     personId: person.id,
     email: person.email,
+    phone: person.phone ?? null,
     legalOriginalName: person.legal_original_name,
     preferredLanguage: person.preferred_language,
+    notificationPrefs: parseNotificationPrefs(person.notification_prefs_json),
     status: person.status,
     roles,
     apartments,

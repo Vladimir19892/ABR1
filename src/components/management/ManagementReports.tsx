@@ -103,15 +103,26 @@ export function ManagementReports() {
 
   const apiApts = apiData?.apartments ?? [];
   const apiTxs = apiData?.transactions ?? [];
+  const isPeriodFiltered = periodFilter !== 'all';
+
+  const getAptChargedKurus = (a: FinanceApartmentSummaryItem) =>
+    isPeriodFiltered ? (a.chargedPeriodKurus ?? a.chargedYearKurus) : a.chargedYearKurus;
+  const getAptPaidKurus = (a: FinanceApartmentSummaryItem) =>
+    isPeriodFiltered ? (a.paidPeriodKurus ?? a.paidYearKurus) : a.paidYearKurus;
+  const getAptBalanceKurus = (a: FinanceApartmentSummaryItem) =>
+    isPeriodFiltered ? (a.periodBalanceKurus ?? a.balanceKurus) : a.balanceKurus;
 
   const totalCharged = isFinanceStaff
-    ? apiApts.reduce((s, a) => s + a.chargedYearKurus, 0) / 100
+    ? apiApts.reduce((s, a) => s + getAptChargedKurus(a), 0) / 100
     : scopedFallbackApts.reduce((s, a) => s + a.charged2026, 0);
   const totalPaid = isFinanceStaff
-    ? apiApts.reduce((s, a) => s + a.paidYearKurus, 0) / 100
+    ? apiApts.reduce((s, a) => s + getAptPaidKurus(a), 0) / 100
     : scopedFallbackApts.reduce((s, a) => s + a.paid2026, 0);
   const totalDebt = isFinanceStaff
-    ? apiApts.reduce((s, a) => s + (a.balanceKurus > 0 ? a.balanceKurus : 0), 0) / 100
+    ? apiApts.reduce((s, a) => {
+        const bal = getAptBalanceKurus(a);
+        return s + (bal > 0 ? bal : 0);
+      }, 0) / 100
     : scopedFallbackApts.reduce((s, a) => s + (a.balance > 0 ? a.balance : 0), 0);
 
   const scopeLabel =
@@ -159,9 +170,9 @@ export function ManagementReports() {
           escapeCsv(a.block),
           escapeCsv(a.ownerName || t.management.apartments.noLinkedOwner),
           escapeCsv(a.occupantName || '—'),
-          (a.chargedYearKurus / 100).toFixed(2),
-          (a.paidYearKurus / 100).toFixed(2),
-          (a.balanceKurus / 100).toFixed(2),
+          (getAptChargedKurus(a) / 100).toFixed(2),
+          (getAptPaidKurus(a) / 100).toFixed(2),
+          (getAptBalanceKurus(a) / 100).toFixed(2),
         ]);
         csvContent = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
       } else {
@@ -170,6 +181,7 @@ export function ManagementReports() {
           t.management.reports.colCurrency,
           t.management.reports.colOriginalAmount,
           t.management.reports.colExchangeRate,
+          t.management.reports.colFxRateDate,
           t.management.reports.colTryEquivalent,
           t.management.reports.colStatus,
         ].map(escapeCsv);
@@ -192,6 +204,7 @@ export function ManagementReports() {
           escapeCsv(tx.originalCurrency),
           (tx.originalAmountMinor / 100).toFixed(2),
           (tx.exchangeRateMicros / 1_000_000).toFixed(4),
+          escapeCsv(tx.originalCurrency === 'TRY' ? '' : formatDate(tx.fxRateDate || tx.date)),
           (tx.amountTryKurus / 100).toFixed(2),
           escapeCsv(t.management.finances.statusLabels[tx.status]),
         ]);
@@ -405,62 +418,70 @@ export function ManagementReports() {
                   header: t.management.reports.colCharged,
                   align: 'end',
                   cellClassName: 'tabular-nums',
-                  render: (a) => <bdi dir="ltr">{formatMinorMoney(a.chargedYearKurus, 'TRY')}</bdi>,
+                  render: (a) => <bdi dir="ltr">{formatMinorMoney(getAptChargedKurus(a), 'TRY')}</bdi>,
                 },
                 {
                   key: 'paid',
                   header: t.management.reports.colPaid,
                   align: 'end',
                   cellClassName: 'tabular-nums text-success',
-                  render: (a) => <bdi dir="ltr">{formatMinorMoney(a.paidYearKurus, 'TRY')}</bdi>,
+                  render: (a) => <bdi dir="ltr">{formatMinorMoney(getAptPaidKurus(a), 'TRY')}</bdi>,
                 },
                 {
                   key: 'balance',
                   header: t.management.reports.colBalance,
                   align: 'end',
-                  render: (a) => (
-                    <span className={`font-bold tabular-nums ${a.balanceKurus > 0 ? 'text-danger' : 'text-primary'}`}>
-                      <bdi dir="ltr">{formatMinorMoney(a.balanceKurus, 'TRY')}</bdi>
-                    </span>
-                  ),
+                  render: (a) => {
+                    const bal = getAptBalanceKurus(a);
+                    return (
+                      <span className={`font-bold tabular-nums ${bal > 0 ? 'text-danger' : 'text-primary'}`}>
+                        <bdi dir="ltr">{formatMinorMoney(bal, 'TRY')}</bdi>
+                      </span>
+                    );
+                  },
                 },
               ]}
-              renderMobileCard={(a) => (
-                <div className="space-y-2 text-xs min-w-0">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="font-bold text-primary tabular-nums">
-                        <bdi dir="ltr">{formatApartmentCode(a.apartmentId, a.block, a.unitNumber)}</bdi>
-                      </span>
-                      <span className="text-on-surface-muted"> · </span>
-                      <span className="font-semibold text-primary break-words">
-                        {a.ownerName || t.management.apartments.noLinkedOwner}
+              renderMobileCard={(a) => {
+                const chargedVal = getAptChargedKurus(a);
+                const paidVal = getAptPaidKurus(a);
+                const balVal = getAptBalanceKurus(a);
+                return (
+                  <div className="space-y-2 text-xs min-w-0">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="font-bold text-primary tabular-nums">
+                          <bdi dir="ltr">{formatApartmentCode(a.apartmentId, a.block, a.unitNumber)}</bdi>
+                        </span>
+                        <span className="text-on-surface-muted"> · </span>
+                        <span className="font-semibold text-primary break-words">
+                          {a.ownerName || t.management.apartments.noLinkedOwner}
+                        </span>
+                      </div>
+                      <span
+                        className={`font-bold tabular-nums shrink-0 ${
+                          balVal > 0 ? 'text-danger' : 'text-primary'
+                        }`}
+                      >
+                        <bdi dir="ltr">{formatMinorMoney(balVal, 'TRY')}</bdi>
                       </span>
                     </div>
-                    <span
-                      className={`font-bold tabular-nums shrink-0 ${
-                        a.balanceKurus > 0 ? 'text-danger' : 'text-primary'
-                      }`}
-                    >
-                      <bdi dir="ltr">{formatMinorMoney(a.balanceKurus, 'TRY')}</bdi>
-                    </span>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] text-on-surface-muted tabular-nums">
+                      <div>
+                        {t.management.reports.colCharged}:{' '}
+                        <span className="font-semibold text-primary">
+                          <bdi dir="ltr">{formatMinorMoney(chargedVal, 'TRY')}</bdi>
+                        </span>
+                      </div>
+                      <div className="text-end">
+                        {t.management.reports.colPaid}:{' '}
+                        <span className="font-semibold text-success">
+                          <bdi dir="ltr">{formatMinorMoney(paidVal, 'TRY')}</bdi>
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px] text-on-surface-muted tabular-nums">
-                    <div>
-                      {t.management.reports.colCharged}:{' '}
-                      <span className="font-semibold text-primary">
-                        <bdi dir="ltr">{formatMinorMoney(a.chargedYearKurus, 'TRY')}</bdi>
-                      </span>
-                    </div>
-                    <div className="text-end">
-                      {t.management.reports.colPaid}:{' '}
-                      <span className="font-semibold text-success">
-                        <bdi dir="ltr">{formatMinorMoney(a.paidYearKurus, 'TRY')}</bdi>
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
+                );
+              }}
             />
           ) : (
             <AdaptiveDataView
@@ -527,6 +548,13 @@ export function ManagementReports() {
                   render: (tx) => <bdi dir="ltr">{formatRate(tx.exchangeRateMicros)}</bdi>,
                 },
                 {
+                  key: 'fxRateDate',
+                  header: t.management.reports.colFxRateDate,
+                  cellClassName: 'tabular-nums text-xs text-on-surface-muted',
+                  render: (tx) =>
+                    tx.originalCurrency === 'TRY' ? '—' : formatDate(tx.fxRateDate || tx.date),
+                },
+                {
                   key: 'tryAmount',
                   header: t.management.reports.colTryEquivalent,
                   align: 'end',
@@ -567,6 +595,8 @@ export function ManagementReports() {
                             tryAmount: formatMinorMoney(tx.amountTryKurus, 'TRY'),
                           })}
                         </bdi>
+                        {' · '}
+                        {t.management.reports.colFxRateDate}: {formatDate(tx.fxRateDate || tx.date)}
                       </div>
                     )}
                   </div>

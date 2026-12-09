@@ -482,6 +482,41 @@ async function main(): Promise<void> {
     assert(up2.status === 201 && up2.json.data?.attachment.id, 'PDF upload failed');
     const attPdfId = up2.json.data.attachment.id;
 
+    // Seed 1 D1 payment and 1 D1/R2 document so API-backed Management Overview, Finances & Document Center render AdaptiveDataView rows
+    const seedPayRes = await apiCall('/api/v1/finances/payments', {
+      method: 'POST',
+      cookie: sessMgr.cookie,
+      csrfToken: sessMgr.csrfToken,
+      body: {
+        idempotencyKey: `ui-s4-seed-pay-${randomUUID()}`,
+        apartmentId: 'B-1',
+        paymentDate: '2026-11-05',
+        periodKey: '2026-11',
+        method: 'bank_transfer',
+        currency: 'TRY',
+        amount: '1500.00',
+        comment: 'Stage 4 UI seed payment',
+      },
+    });
+    assert(seedPayRes.status === 201, `Seed payment failed: ${seedPayRes.status}`);
+
+    const seedDocForm = new FormData();
+    seedDocForm.append('title', 'House Rules 2026');
+    seedDocForm.append('category', 'rules');
+    seedDocForm.append('visibility', 'all');
+    seedDocForm.append('summary', 'Official complex rules.');
+    seedDocForm.append('file', new Blob([Uint8Array.from(pdfBytes)], { type: 'application/pdf' }), 'house-rules-2026.pdf');
+    const seedDocRes = await fetch(`${BASE_URL}/api/v1/documents`, {
+      method: 'POST',
+      headers: {
+        Cookie: sessMgr.cookie,
+        'X-CSRF-Token': sessMgr.csrfToken,
+        Origin: BASE_URL,
+      },
+      body: seedDocForm,
+    });
+    assert(seedDocRes.status === 201, `Seed document failed: ${seedDocRes.status}`);
+
     await check('API & D1/R2 attachment consistency + RBAC authorization & 403 isolation', async () => {
       // Authorized list for TENANT_RESIDENT and MANAGER
       const listRes = await apiCall<{ attachments: unknown[]; attachmentCount: number }>(

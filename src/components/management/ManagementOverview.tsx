@@ -130,8 +130,22 @@ export function ManagementOverview() {
     void loadFinanceOverview();
   }, [loadFinanceOverview, financeVersion]);
 
-  // Local fallback metrics for unauthenticated demo mode
-  const occupiedCount = apartments.filter((a) => a.occupancy !== 'Свободна').length;
+  // Local fallback metrics for unauthenticated demo mode only
+  const occupiedCount = isFinanceStaff
+    ? (summary?.kpis.occupiedApartmentsCount ?? 0)
+    : !authUser
+    ? apartments.filter((a) => a.occupancy !== 'Свободна').length
+    : 0;
+  const blockACount = isFinanceStaff
+    ? (summary?.kpis.blockACount ?? 0)
+    : !authUser
+    ? apartments.filter((a) => a.block === 'A').length
+    : 0;
+  const blockBCount = isFinanceStaff
+    ? (summary?.kpis.blockBCount ?? 0)
+    : !authUser
+    ? apartments.filter((a) => a.block === 'B').length
+    : 0;
   const fallbackTotalDebt = apartments.reduce((s, a) => s + (a.balance > 0 ? a.balance : 0), 0);
   const fallbackBlockADebt = apartments
     .filter((a) => a.block === 'A' && a.balance > 0)
@@ -156,7 +170,11 @@ export function ManagementOverview() {
     ? serviceDeskRequests.filter((r) => r.status !== 'CLOSED' && r.status !== 'CANCELLED')
     : [];
 
-  const totalApartmentsCount = isFinanceStaff && summary ? summary.kpis.totalApartments : apartments.length;
+  const totalApartmentsCount = isFinanceStaff
+    ? (summary?.kpis.totalApartments ?? 0)
+    : !authUser
+    ? apartments.length
+    : 0;
   const occupancyPct = totalApartmentsCount > 0 ? Math.round((occupiedCount / totalApartmentsCount) * 100) : 0;
 
   const periodShort =
@@ -169,15 +187,18 @@ export function ManagementOverview() {
       : t.management.overview.periodAllYearLabel;
 
   const chartBars = useMemo(() => {
-    if (isFinanceStaff && summary) {
-      return summary.monthlyChart.map((b) => ({
+    if (isFinanceStaff) {
+      return (summary?.monthlyChart ?? []).map((b) => ({
         periodKey: b.periodKey,
         income: b.incomeKurus / 100,
         expense: b.expenseKurus / 100,
       }));
     }
+    if (authUser) {
+      return [];
+    }
     return FALLBACK_CHART;
-  }, [isFinanceStaff, summary]);
+  }, [authUser, isFinanceStaff, summary]);
 
   const maxChartVal = useMemo(() => {
     const peak = Math.max(
@@ -187,14 +208,20 @@ export function ManagementOverview() {
     return Math.ceil(peak * 1.15);
   }, [chartBars]);
 
-  const totalDebtDisplay = isFinanceStaff && summary ? summary.kpis.totalReceivableKurus / 100 : fallbackTotalDebt;
-  const blockADebtDisplay = isFinanceStaff && summary ? summary.kpis.blockADebtKurus / 100 : fallbackBlockADebt;
-  const blockBDebtDisplay = isFinanceStaff && summary ? summary.kpis.blockBDebtKurus / 100 : fallbackBlockBDebt;
-  const debtorsCountDisplay = isFinanceStaff && summary ? summary.kpis.debtorsCount : fallbackDebtors.length;
+  const totalDebtDisplay =
+    isFinanceStaff && summary ? summary.kpis.totalReceivableKurus / 100 : !authUser ? fallbackTotalDebt : 0;
+  const blockADebtDisplay =
+    isFinanceStaff && summary ? summary.kpis.blockADebtKurus / 100 : !authUser ? fallbackBlockADebt : 0;
+  const blockBDebtDisplay =
+    isFinanceStaff && summary ? summary.kpis.blockBDebtKurus / 100 : !authUser ? fallbackBlockBDebt : 0;
+  const debtorsCountDisplay =
+    isFinanceStaff && summary ? summary.kpis.debtorsCount : !authUser ? fallbackDebtors.length : 0;
 
   const collectedPeriodTry =
     isFinanceStaff && summary
       ? summary.kpis.collectedPeriodKurus / 100
+      : authUser
+      ? 0
       : periodMode === 'year' || periodMode === 'all'
       ? fallbackCollectedNov * 11
       : periodMode === 'quarter'
@@ -204,6 +231,8 @@ export function ManagementOverview() {
   const expensesPeriodTry =
     isFinanceStaff && summary
       ? summary.kpis.expensesPeriodKurus / 100
+      : authUser
+      ? 0
       : periodMode === 'year' || periodMode === 'all'
       ? fallbackExpensesNov * 11
       : periodMode === 'quarter'
@@ -216,6 +245,8 @@ export function ManagementOverview() {
           year: formatNumber(Number(summary.year), { useGrouping: false }),
           amount: formatMinorMoney(summary.kpis.collectedYearKurus, 'TRY'),
         })
+      : authUser
+      ? t.management.overview.financeLoading
       : format(t.management.overview.kpiCollectionTarget, { pct: formatPercent(90, 0) });
 
   return (
@@ -291,8 +322,8 @@ export function ManagementOverview() {
           </div>
           <div className="text-xs text-on-surface-muted mt-1">
             {format(t.management.overview.kpiBlocksSplit, {
-              a: formatNumber(20),
-              b: formatNumber(20),
+              a: formatNumber(blockACount),
+              b: formatNumber(blockBCount),
             })}
           </div>
         </button>
@@ -483,32 +514,36 @@ export function ManagementOverview() {
 
             <div className="pt-3 border-t border-outline space-y-2 min-w-0">
               <div className="text-xs font-bold text-primary">{t.management.overview.operationalSignals}</div>
-              {isFinanceStaff && summary ? (
-                summary.debtors.length === 0 ? (
-                  <p className="text-xs text-success font-medium">{t.management.overview.noDebtors}</p>
+              {isFinanceStaff ? (
+                summary ? (
+                  summary.debtors.length === 0 ? (
+                    <p className="text-xs text-success font-medium">{t.management.overview.noDebtors}</p>
+                  ) : (
+                    summary.debtors.slice(0, 2).map((d) => (
+                      <button
+                        key={d.apartmentId}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAdminApartmentId(d.apartmentId);
+                          setManagementRoute('apartment-details');
+                        }}
+                        className="w-full p-2.5 rounded-xl bg-danger-surface/60 hover:bg-danger-surface text-xs flex flex-wrap items-center justify-between gap-2 text-start cursor-pointer min-w-0"
+                      >
+                        <span className="font-semibold text-primary tabular-nums min-w-0 break-words">
+                          {t.common.aptShort}{' '}
+                          <bdi dir="ltr">{formatApartmentCode(d.apartmentId, d.block, d.unitNumber)}</bdi> ·{' '}
+                          {d.ownerName || t.management.apartments.noLinkedOwner}
+                        </span>
+                        <span className="font-bold text-danger tabular-nums shrink-0">
+                          <bdi dir="ltr">{formatMinorMoney(d.balanceKurus, 'TRY')}</bdi>
+                        </span>
+                      </button>
+                    ))
+                  )
                 ) : (
-                  summary.debtors.slice(0, 2).map((d) => (
-                    <button
-                      key={d.apartmentId}
-                      type="button"
-                      onClick={() => {
-                        setSelectedAdminApartmentId(d.apartmentId);
-                        setManagementRoute('apartment-details');
-                      }}
-                      className="w-full p-2.5 rounded-xl bg-danger-surface/60 hover:bg-danger-surface text-xs flex flex-wrap items-center justify-between gap-2 text-start cursor-pointer min-w-0"
-                    >
-                      <span className="font-semibold text-primary tabular-nums min-w-0 break-words">
-                        {t.common.aptShort}{' '}
-                        <bdi dir="ltr">{formatApartmentCode(d.apartmentId, d.block, d.unitNumber)}</bdi> ·{' '}
-                        {d.ownerName || t.management.apartments.noLinkedOwner}
-                      </span>
-                      <span className="font-bold text-danger tabular-nums shrink-0">
-                        <bdi dir="ltr">{formatMinorMoney(d.balanceKurus, 'TRY')}</bdi>
-                      </span>
-                    </button>
-                  ))
+                  <p className="text-xs text-on-surface-muted">{t.management.overview.financeLoading}</p>
                 )
-              ) : (
+              ) : !authUser ? (
                 fallbackDebtors.slice(0, 2).map((d) => (
                   <button
                     key={d.id}
@@ -527,7 +562,7 @@ export function ManagementOverview() {
                     </span>
                   </button>
                 ))
-              )}
+              ) : null}
             </div>
           </section>
         </div>

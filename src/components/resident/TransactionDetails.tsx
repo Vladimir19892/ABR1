@@ -302,6 +302,14 @@ export function TransactionDetails() {
                 </bdi>
               </dd>
             </div>
+            {detail.originalCurrency !== 'TRY' && detail.fxRateDate && (
+              <div>
+                <dt className="text-xs text-on-surface-muted">{t.transactionDetails.fxRateDateLabel}</dt>
+                <dd className="font-semibold text-primary mt-0.5 tabular-nums">
+                  {formatDate(detail.fxRateDate)}
+                </dd>
+              </div>
+            )}
             <div>
               <dt className="text-xs text-on-surface-muted">{t.transactionDetails.tryEquivalentLabel}</dt>
               <dd className="font-semibold text-primary mt-0.5 tabular-nums">

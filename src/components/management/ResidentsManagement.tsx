@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  ArrowRightLeft,
   Check,
   Copy,
   Edit3,
@@ -29,7 +30,9 @@ import {
   setAdminFinanceAccess,
   setAdminPersonRoles,
   setAdminPersonStatus,
+  transferAdminApartmentLink,
   unlinkAdminPersonApartment,
+  updateAdminPerson,
   updateAdminPersonApartment,
   type AdminActionTokenResult,
   type AdminApartmentOption,
@@ -38,7 +41,13 @@ import {
   type AdminPersonStatus,
 } from '../../services/adminApi';
 import { useAbr1 } from '../../store/abr1Store';
-import type { ApartmentRelationshipType, LanguageCode, SystemRole } from '../../types/abr1';
+import {
+  APARTMENT_OCCUPANCY_STATUSES,
+  type ApartmentOccupancyStatus,
+  type ApartmentRelationshipType,
+  type LanguageCode,
+  type SystemRole,
+} from '../../types/abr1';
 import { formatApartmentCode } from '../../utils/formatters';
 import { Modal } from '../common/Modal';
 
@@ -109,6 +118,28 @@ export function ResidentsManagement() {
   const [editRelValidTo, setEditRelValidTo] = useState('');
   const [editRelSaving, setEditRelSaving] = useState(false);
   const [editRelError, setEditRelError] = useState<string | null>(null);
+
+  // Edit Person Modal state
+  const [editPersonOpen, setEditPersonOpen] = useState(false);
+  const [editPersonName, setEditPersonName] = useState('');
+  const [editPersonEmail, setEditPersonEmail] = useState('');
+  const [editPersonPhone, setEditPersonPhone] = useState('');
+  const [editPersonLang, setEditPersonLang] = useState<LanguageCode>('ru');
+  const [editPersonSaving, setEditPersonSaving] = useState(false);
+  const [editPersonError, setEditPersonError] = useState<string | null>(null);
+
+  // Transfer Apartment Modal state
+  const [transferLink, setTransferLink] = useState<AdminPersonApartmentLink | null>(null);
+  const [transferTargetAptId, setTransferTargetAptId] = useState('');
+  const [transferRelType, setTransferRelType] = useState<ApartmentRelationshipType>('owner');
+  const [transferPrimary, setTransferPrimary] = useState(false);
+  const [transferFinance, setTransferFinance] = useState(false);
+  const [transferDate, setTransferDate] = useState('');
+  const [transferReason, setTransferReason] = useState('');
+  const [transferSourceOcc, setTransferSourceOcc] = useState<'' | ApartmentOccupancyStatus>('');
+  const [transferTargetOcc, setTransferTargetOcc] = useState<'' | ApartmentOccupancyStatus>('');
+  const [transferSaving, setTransferSaving] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
 
   // Security / token state
   const [securityBusy, setSecurityBusy] = useState<string | null>(null);
@@ -386,6 +417,112 @@ export function ResidentsManagement() {
       setEditRelError(t.management.residents.errorCodes.NETWORK_ERROR);
     } finally {
       setEditRelSaving(false);
+    }
+  };
+
+  const openEditPersonModal = () => {
+    if (!activePerson) return;
+    setEditPersonError(null);
+    setEditPersonName(activePerson.legalOriginalName);
+    setEditPersonEmail(activePerson.email ?? '');
+    setEditPersonPhone(activePerson.phone ?? '');
+    setEditPersonLang(activePerson.preferredLanguage);
+    setEditPersonOpen(true);
+  };
+
+  const handleSaveEditPerson = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePerson) return;
+    const trimmedName = editPersonName.trim();
+    const trimmedEmail = editPersonEmail.trim();
+    if (!trimmedName || !trimmedEmail || !trimmedEmail.includes('@')) {
+      setEditPersonError(t.management.residents.validationNameEmailRole);
+      return;
+    }
+
+    setEditPersonSaving(true);
+    setEditPersonError(null);
+    try {
+      const res = await updateAdminPerson(activePerson.personId, {
+        legalOriginalName: trimmedName,
+        email: trimmedEmail,
+        phone: editPersonPhone.trim() || null,
+        preferredLanguage: editPersonLang,
+      });
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setEditPersonError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      setEditPersonOpen(false);
+      showToast(t.management.residents.personUpdatedToast);
+      await loadDirectory({ silent: true, selectPersonId: activePerson.personId });
+    } catch {
+      setEditPersonError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setEditPersonSaving(false);
+    }
+  };
+
+  const openTransferModal = (link: AdminPersonApartmentLink) => {
+    setTransferError(null);
+    setTransferLink(link);
+    const candidates = apartments.filter((a) => a.apartmentId !== link.apartmentId);
+    setTransferTargetAptId(candidates[0]?.apartmentId ?? '');
+    setTransferRelType(link.relationshipType);
+    setTransferPrimary(link.isPrimaryContact);
+    setTransferFinance(link.canViewFinances);
+    setTransferDate(new Date().toISOString().slice(0, 10));
+    setTransferReason('');
+    setTransferSourceOcc('');
+    setTransferTargetOcc('');
+  };
+
+  const handleSaveTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activePerson || !transferLink) return;
+    if (!transferTargetAptId) {
+      setTransferError(t.management.residents.validationApartmentRequired);
+      return;
+    }
+
+    setTransferSaving(true);
+    setTransferError(null);
+    try {
+      const res = await transferAdminApartmentLink({
+        sourceRelationshipId: transferLink.relationshipId,
+        targetApartmentId: transferTargetAptId,
+        relationshipType: transferRelType,
+        isPrimaryContact: transferPrimary,
+        canViewFinances: transferFinance,
+        transferDate: transferDate || undefined,
+        reason: transferReason.trim() || undefined,
+        sourceOccupancyStatus: transferSourceOcc || undefined,
+        targetOccupancyStatus: transferTargetOcc || undefined,
+      });
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setTransferError(resolveErrorMessage(res.code, res.message));
+        return;
+      }
+      const nextCode = formatApartmentCode(
+        res.data.targetApartmentId,
+        res.data.block,
+        res.data.unitNumber
+      );
+      setTransferLink(null);
+      showToast(format(t.management.aptDetails.transferSavedToast, { target: nextCode }));
+      await loadDirectory({ silent: true, selectPersonId: activePerson.personId });
+    } catch {
+      setTransferError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setTransferSaving(false);
     }
   };
 
@@ -836,22 +973,33 @@ export function ResidentsManagement() {
               className="lg:col-span-5 min-w-0 bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-5 h-fit"
               data-testid="resident-inspector"
             >
-              <div className="min-w-0">
-                <div className="text-xs text-on-surface-muted break-words">
-                  {formatRolesSummary(activePerson.roles)}
+              <div className="flex items-start justify-between gap-2 min-w-0">
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs text-on-surface-muted break-words">
+                    {formatRolesSummary(activePerson.roles)}
+                  </div>
+                  <h2 className="text-lg font-bold text-primary mt-0.5 break-words">
+                    {activePerson.legalOriginalName}
+                  </h2>
+                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                    <span className={`font-semibold ${statusColorClass(activePerson.status)}`}>
+                      {t.management.residents.statusLabels[activePerson.status]}
+                    </span>
+                    <span className="text-on-surface-muted">·</span>
+                    <span className="text-on-surface-muted tabular-nums">
+                      <bdi dir="ltr">{activePerson.personId}</bdi>
+                    </span>
+                  </div>
                 </div>
-                <h2 className="text-lg font-bold text-primary mt-0.5 break-words">
-                  {activePerson.legalOriginalName}
-                </h2>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-                  <span className={`font-semibold ${statusColorClass(activePerson.status)}`}>
-                    {t.management.residents.statusLabels[activePerson.status]}
-                  </span>
-                  <span className="text-on-surface-muted">·</span>
-                  <span className="text-on-surface-muted tabular-nums">
-                    <bdi dir="ltr">{activePerson.personId}</bdi>
-                  </span>
-                </div>
+                <button
+                  type="button"
+                  onClick={openEditPersonModal}
+                  data-testid="inspector-edit-person-btn"
+                  className="px-3 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0 min-h-[40px]"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>{t.management.residents.editPersonBtn}</span>
+                </button>
               </div>
 
               <dl className="space-y-2.5 text-xs pt-3 border-t border-outline min-w-0">
@@ -1011,6 +1159,16 @@ export function ResidentsManagement() {
                             >
                               <Edit3 className="w-3.5 h-3.5 shrink-0" />
                               <span>{t.management.residents.editRelBtn}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openTransferModal(link)}
+                              disabled={Boolean(apartmentActionKey) || apartments.length < 2}
+                              className="px-3 py-2 rounded-xl border border-outline bg-surface-card hover:bg-accent-surface text-[11px] font-semibold text-primary inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 min-h-[44px]"
+                              data-testid={`transfer-apt-${link.apartmentId}`}
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" />
+                              <span>{t.management.aptDetails.transferRelBtn}</span>
                             </button>
                             <button
                               type="button"
@@ -1371,6 +1529,296 @@ export function ResidentsManagement() {
               >
                 {editRelSaving && <Loader2 className="w-4 h-4 animate-spin" />}
                 {t.common.save}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Edit Person Modal */}
+      <Modal
+        open={editPersonOpen}
+        onClose={() => {
+          if (!editPersonSaving) setEditPersonOpen(false);
+        }}
+        title={t.management.residents.editPersonModalTitle}
+      >
+        <form onSubmit={handleSaveEditPerson} className="space-y-4" data-testid="edit-person-form">
+          {editPersonError && (
+            <div
+              className="p-3 rounded-xl bg-danger-surface text-danger text-xs break-words"
+              role="alert"
+            >
+              {editPersonError}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-semibold text-on-surface mb-1">
+              {t.management.residents.fullNameLabel}
+            </label>
+            <input
+              type="text"
+              value={editPersonName}
+              onChange={(e) => {
+                setEditPersonError(null);
+                setEditPersonName(e.target.value);
+              }}
+              data-testid="edit-person-name"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-on-surface mb-1">
+                {t.management.residents.emailLabel}
+              </label>
+              <input
+                type="email"
+                dir="ltr"
+                value={editPersonEmail}
+                onChange={(e) => {
+                  setEditPersonError(null);
+                  setEditPersonEmail(e.target.value);
+                }}
+                data-testid="edit-person-email"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-on-surface mb-1">
+                {t.management.residents.phoneLabel}
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                value={editPersonPhone}
+                onChange={(e) => setEditPersonPhone(e.target.value)}
+                data-testid="edit-person-phone"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-on-surface mb-1">
+              {t.management.residents.languageLabel}
+            </label>
+            <select
+              value={editPersonLang}
+              onChange={(e) => setEditPersonLang(e.target.value as LanguageCode)}
+              data-testid="edit-person-lang"
+              className="w-full px-3 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+            >
+              {SUPPORTED_LANGUAGES.map((code) => (
+                <option key={code} value={code}>
+                  {TRANSLATIONS[code].label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setEditPersonOpen(false)}
+              disabled={editPersonSaving}
+              className="px-4 py-2.5 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary cursor-pointer"
+            >
+              {t.common.cancel}
+            </button>
+            <button
+              type="submit"
+              disabled={editPersonSaving}
+              data-testid="edit-person-save-btn"
+              className="px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-60 inline-flex items-center gap-2"
+            >
+              {editPersonSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+              {t.common.saveChanges}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Transfer Apartment Modal */}
+      <Modal
+        open={Boolean(transferLink)}
+        onClose={() => {
+          if (!transferSaving) setTransferLink(null);
+        }}
+        title={format(t.management.aptDetails.transferModalTitle, {
+          name: activePerson?.legalOriginalName ?? '',
+        })}
+      >
+        {transferLink && (
+          <form onSubmit={handleSaveTransfer} className="space-y-4">
+            <div className="p-3 rounded-xl bg-surface border border-outline text-xs text-on-surface-muted">
+              {format(t.management.aptDetails.transferSubtitle, {
+                apt: formatApartmentCode(
+                  transferLink.apartmentId,
+                  transferLink.block,
+                  transferLink.unitNumber
+                ),
+              })}
+            </div>
+
+            {transferError && (
+              <div
+                className="p-3 rounded-xl bg-danger-surface text-danger text-xs break-words"
+                role="alert"
+              >
+                {transferError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.transferTargetAptLabel}
+                </label>
+                <select
+                  value={transferTargetAptId}
+                  onChange={(e) => {
+                    setTransferError(null);
+                    setTransferTargetAptId(e.target.value);
+                  }}
+                  data-testid="res-transfer-target-select"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                >
+                  {apartments
+                    .filter((a) => a.apartmentId !== transferLink.apartmentId)
+                    .map((a) => (
+                      <option key={a.apartmentId} value={a.apartmentId}>
+                        {formatApartmentCode(a.apartmentId, a.block, a.unitNumber)}
+                        {a.layout ? ` (${a.layout})` : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.residents.relationshipTypeLabel}
+                </label>
+                <select
+                  value={transferRelType}
+                  onChange={(e) => setTransferRelType(e.target.value as ApartmentRelationshipType)}
+                  data-testid="res-transfer-reltype-select"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                >
+                  {ALL_RELATIONSHIP_TYPES.map((rt) => (
+                    <option key={rt} value={rt}>
+                      {t.management.residents.relationshipLabels[rt]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.transferDateLabel}
+                </label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={transferDate}
+                  onChange={(e) => setTransferDate(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.transferReasonLabel}
+                </label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={transferReason}
+                  onChange={(e) => setTransferReason(e.target.value)}
+                  placeholder={t.management.aptDetails.transferReasonPlaceholder}
+                  data-testid="res-transfer-reason"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.transferSourceOccLabel}
+                </label>
+                <select
+                  value={transferSourceOcc}
+                  onChange={(e) => setTransferSourceOcc(e.target.value as '' | ApartmentOccupancyStatus)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-xs text-primary"
+                >
+                  <option value="">{t.management.aptDetails.keepOccupancyOption}</option>
+                  {APARTMENT_OCCUPANCY_STATUSES.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {t.management.apartments.occupancyLabels[opt]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.transferTargetOccLabel}
+                </label>
+                <select
+                  value={transferTargetOcc}
+                  onChange={(e) => setTransferTargetOcc(e.target.value as '' | ApartmentOccupancyStatus)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-xs text-primary"
+                >
+                  <option value="">{t.management.aptDetails.keepOccupancyOption}</option>
+                  {APARTMENT_OCCUPANCY_STATUSES.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {t.management.apartments.occupancyLabels[opt]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-4 text-xs">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={transferPrimary}
+                  onChange={(e) => setTransferPrimary(e.target.checked)}
+                  className="w-4 h-4 accent-primary"
+                />
+                <span>{t.management.residents.primaryContactLabel}</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={transferFinance}
+                  onChange={(e) => setTransferFinance(e.target.checked)}
+                  className="w-4 h-4 accent-primary"
+                />
+                <span>{t.management.residents.financeAccessLabel}</span>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setTransferLink(null)}
+                disabled={transferSaving}
+                className="px-4 py-2.5 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary cursor-pointer"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={transferSaving || !transferTargetAptId}
+                data-testid="res-transfer-submit-btn"
+                className="px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-60 inline-flex items-center gap-2"
+              >
+                {transferSaving && <Loader2 className="w-4 h-4 animate-spin" />}
+                {t.management.aptDetails.transferSubmitBtn}
               </button>
             </div>
           </form>

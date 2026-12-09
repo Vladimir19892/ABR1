@@ -28,6 +28,8 @@ export function ResidentHome() {
     activeApartmentId,
     transactions,
     announcements,
+    liveAnnouncements,
+    announcementsLoading,
     serviceDeskRequests,
     financeVersion,
     handleApiUnauthorized,
@@ -130,13 +132,23 @@ export function ResidentHome() {
     ? transactions.filter((tx) => tx.apartmentId === activeApartmentId).slice(0, 4)
     : [];
 
-  const visibleAnnouncements = announcements.filter(
-    (a) =>
-      a.status === 'Опубликовано' &&
-      (a.audience === 'Все жильцы' || (displayBlock ? a.audience === `Блок ${displayBlock}` : false))
-  );
-  const latestAnn = visibleAnnouncements[0];
+  const visibleDemoAnnouncements = !authUser
+    ? announcements.filter(
+        (a) =>
+          a.status === 'Опубликовано' &&
+          (a.audience === 'Все жильцы' || (displayBlock ? a.audience === `Блок ${displayBlock}` : false))
+      )
+    : [];
+  const visibleLiveAnnouncements = authUser
+    ? liveAnnouncements.filter(
+        (a) =>
+          a.status === 'published' &&
+          (a.audience === 'all' || (displayBlock ? a.audience === displayBlock : true))
+      )
+    : [];
+  const latestAnn = !authUser ? visibleDemoAnnouncements[0] : null;
   const latestAnnLoc = latestAnn ? localizeAnn(latestAnn) : null;
+  const latestLiveAnn = authUser ? visibleLiveAnnouncements[0] ?? null : null;
 
   const activeAptRequests = serviceDeskRequests.filter(
     (r) => r.status !== 'CLOSED' && r.status !== 'CANCELLED'
@@ -541,7 +553,40 @@ export function ResidentHome() {
               </button>
             </div>
 
-            {latestAnn && latestAnnLoc ? (
+            {authUser ? (
+              announcementsLoading && !latestLiveAnn ? (
+                <div className="p-4 flex items-center gap-2 text-xs text-on-surface-muted">
+                  <Loader2 className="w-4 h-4 animate-spin text-secondary shrink-0" />
+                  <span>{t.announcements.loading}</span>
+                </div>
+              ) : latestLiveAnn ? (
+                <div className="p-4 rounded-xl bg-surface border border-outline min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-secondary min-w-0">
+                      <Megaphone className="w-3.5 h-3.5 text-accent shrink-0" />
+                      <span className="truncate">
+                        {tDomain('announcementCategory', latestLiveAnn.category)} ·{' '}
+                        {t.management.announcementsCenter.audienceLabels[latestLiveAnn.audience]}
+                      </span>
+                    </span>
+                    <span className="shrink-0">
+                      {formatDate(latestLiveAnn.publishedAt || latestLiveAnn.createdAt)}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-primary mt-2 break-words">{latestLiveAnn.title}</h3>
+                  <p className="text-xs text-on-surface-muted mt-1.5 leading-relaxed line-clamp-3">
+                    {latestLiveAnn.summary}
+                  </p>
+                  {latestLiveAnn.workWindow && (
+                    <p className="text-xs font-semibold text-primary mt-2.5 tabular-nums">
+                      {t.home.workTimePrefix} {latestLiveAnn.workWindow}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-on-surface-muted">{t.home.noAnnouncements}</p>
+              )
+            ) : latestAnn && latestAnnLoc ? (
               <div className="p-4 rounded-xl bg-surface border border-outline min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-muted tabular-nums">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-secondary min-w-0">
@@ -565,11 +610,11 @@ export function ResidentHome() {
             )}
           </div>
 
-          {latestAnn && (
+          {(latestLiveAnn || latestAnn) && (
             <button
               type="button"
               onClick={() => {
-                setSelectedAnnouncementId(latestAnn.id);
+                setSelectedAnnouncementId(latestLiveAnn ? latestLiveAnn.id : latestAnn!.id);
                 setResidentRoute('announcement-details');
               }}
               className="mt-4 w-full py-2.5 px-4 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"

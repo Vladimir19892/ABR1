@@ -119,6 +119,7 @@ export async function recordFinancePayment(payload: {
   method: FinancePaymentMethod;
   currency?: FinanceCurrency;
   exchangeRate?: number | string;
+  fxRateDate?: string;
   amount: number | string;
   comment?: string;
 }): Promise<
@@ -132,6 +133,7 @@ export async function recordFinancePayment(payload: {
     originalCurrency: FinanceCurrency;
     originalAmountMinor: number;
     exchangeRateMicros: number;
+    fxRateDate?: string;
     amountTryKurus: number;
     allocatedTryKurus: number;
     unallocatedTryKurus: number;
@@ -154,6 +156,7 @@ export async function createSingleFinanceCharge(payload: {
   comment?: string;
   currency?: FinanceCurrency;
   exchangeRate?: number | string;
+  fxRateDate?: string;
   amount: number | string;
 }): Promise<
   ApiResponse<{
@@ -167,6 +170,7 @@ export async function createSingleFinanceCharge(payload: {
     originalCurrency: FinanceCurrency;
     originalAmountMinor: number;
     exchangeRateMicros: number;
+    fxRateDate?: string;
     amountTryKurus: number;
     allocatedTryKurus: number;
     remainingTryKurus: number;
@@ -189,6 +193,7 @@ export async function createBulkFinanceCharges(payload: {
   comment?: string;
   currency?: FinanceCurrency;
   exchangeRate?: number | string;
+  fxRateDate?: string;
   amount: number | string;
 }): Promise<
   ApiResponse<{
@@ -202,6 +207,7 @@ export async function createBulkFinanceCharges(payload: {
     originalCurrency: FinanceCurrency;
     originalAmountMinor: number;
     exchangeRateMicros: number;
+    fxRateDate?: string;
     amountPerAptTryKurus: number;
     totalChargedTryKurus: number;
     totalAutoAllocatedTryKurus: number;
@@ -263,6 +269,7 @@ export async function createFinanceExpense(payload: {
   method: FinancePaymentMethod;
   currency?: FinanceCurrency;
   exchangeRate?: number | string;
+  fxRateDate?: string;
   amount: number | string;
 }): Promise<
   ApiResponse<{
@@ -276,6 +283,7 @@ export async function createFinanceExpense(payload: {
     originalCurrency: FinanceCurrency;
     originalAmountMinor: number;
     exchangeRateMicros: number;
+    fxRateDate?: string;
     amountTryKurus: number;
   }>
 > {

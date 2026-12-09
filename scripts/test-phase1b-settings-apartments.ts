@@ -609,8 +609,8 @@ async function main(): Promise<void> {
     await loginInBrowser(page, users.master.email, users.master.pass);
 
     await check('UI ManagementSettings: loads D1 values, validates, saves, persists across reload & logs audit', async () => {
-      // Navigate to Settings (last button in aside nav)
-      await page.locator('aside nav button').last().click();
+      // Navigate to Settings
+      await page.locator('aside nav [data-testid="mgmt-nav-settings"]').click();
       await page.waitForSelector('[data-testid="management-settings-root"]');
       await page.waitForSelector('[data-testid="settings-complex-name"]');
 
@@ -644,7 +644,7 @@ async function main(): Promise<void> {
 
       // Reload page cleanly -> verify values rehydrate from D1 (not stale localStorage defaults)
       await page.reload({ waitUntil: 'networkidle' });
-      await page.locator('aside nav button').last().click();
+      await page.locator('aside nav [data-testid="mgmt-nav-settings"]').click();
       await page.waitForSelector('[data-testid="settings-complex-name"]');
       assert(
         (await page.inputValue('[data-testid="settings-complex-name"]')) === 'Alanya Beach Resort 1 Verified',
@@ -785,7 +785,7 @@ async function main(): Promise<void> {
       // Navigate to Settings via mobile drawer
       const menuBtn = page.locator('header button[aria-expanded]').first();
       await menuBtn.click();
-      await page.locator('[role="dialog"] nav button').last().click();
+      await page.locator('[role="dialog"] nav [data-testid="mgmt-nav-settings"]').click();
       await page.waitForSelector('[data-testid="management-settings-root"]');
       await assertNoHorizontalOverflow(page, 'ManagementSettings@344px');
 

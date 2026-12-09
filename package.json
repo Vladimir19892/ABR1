@@ -28,7 +28,8 @@
     "test:stage3": "tsx scripts/test-stage3.ts",
     "test:stage4": "tsx scripts/test-stage4.ts",
     "test:ui-stage4": "tsx scripts/test-stage4-ui-and-responsive.ts",
-    "test:accounts-android": "tsx scripts/test-accounts-and-android.ts"
+    "test:accounts-android": "tsx scripts/test-accounts-and-android.ts",
+    "test:stage7": "tsx scripts/test-stage7-e2e.ts"
   },
   "dependencies": {
     "@capacitor-community/safe-area": "8.0.1",

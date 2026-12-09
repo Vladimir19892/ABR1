@@ -11,7 +11,7 @@ import {
 import { SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../i18n/translations';
 import { useTranslation } from '../../i18n/useTranslation';
 import { useAbr1 } from '../../store/abr1Store';
-import { LanguageCode, NotificationPrefs } from '../../types/abr1';
+import { BackendNotificationPrefs, LanguageCode, NotificationPrefs } from '../../types/abr1';
 import { formatApartmentCode, getInitials } from '../../utils/formatters';
 import { Modal } from '../common/Modal';
 
@@ -19,12 +19,14 @@ export function ResidentProfile() {
   const {
     authUser,
     canAccessManagement,
-    people,
     apartments,
     activeApartmentId,
     notificationPrefs,
+    backendNotificationPrefs,
     toggleNotificationPref,
+    toggleBackendNotificationPrefWithApi,
     updateResidentProfile,
+    updateProfileWithApi,
     setPortalMode,
     changePasswordWithApi,
     logoutWithApi,
@@ -52,12 +54,15 @@ export function ResidentProfile() {
 
   const displayName = authUser?.legalOriginalName ?? '';
   const displayEmail = authUser?.email ?? '';
-  const displayPhone = '';
+  const displayPhone = authUser?.phone ?? '';
 
   const [editOpen, setEditOpen] = useState(false);
   const [fullName, setFullName] = useState(displayName);
   const [email, setEmail] = useState(displayEmail);
   const [phone, setPhone] = useState(displayPhone);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [notifBusyKey, setNotifBusyKey] = useState<keyof BackendNotificationPrefs | null>(null);
 
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [oldPass, setOldPass] = useState('');
@@ -67,10 +72,28 @@ export function ResidentProfile() {
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim()) return;
-    updateResidentProfile({ fullName: fullName.trim(), email: email.trim(), phone: phone.trim() });
+    const trimmedName = fullName.trim();
+    if (!trimmedName) return;
+
+    if (!authUser) {
+      updateResidentProfile({ fullName: trimmedName, email: email.trim(), phone: phone.trim() });
+      setEditOpen(false);
+      return;
+    }
+
+    setEditError(null);
+    setEditSaving(true);
+    const res = await updateProfileWithApi({
+      legalOriginalName: trimmedName,
+      phone: phone.trim() || null,
+    });
+    setEditSaving(false);
+    if (!res.ok) {
+      setEditError(res.message);
+      return;
+    }
     setEditOpen(false);
   };
 
@@ -107,7 +130,7 @@ export function ResidentProfile() {
     showToast(t.profile.passUpdatedToast);
   };
 
-  const prefKeys: (keyof NotificationPrefs)[] = [
+  const demoPrefKeys: (keyof NotificationPrefs)[] = [
     'paymentReminders',
     'newCharges',
     'paymentConfirmations',
@@ -115,15 +138,35 @@ export function ResidentProfile() {
     'announcements',
   ];
 
+  const backendPrefEntries: Array<{
+    key: keyof BackendNotificationPrefs;
+    label: string;
+    desc: string;
+  }> = [
+    { key: 'charges', label: t.profile.prefs.newCharges.label, desc: t.profile.prefs.newCharges.desc },
+    { key: 'payments', label: t.profile.prefs.paymentConfirmations.label, desc: t.profile.prefs.paymentConfirmations.desc },
+    { key: 'requests', label: t.profile.prefs.requestStatuses.label, desc: t.profile.prefs.requestStatuses.desc },
+    { key: 'announcements', label: t.profile.prefs.announcements.label, desc: t.profile.prefs.announcements.desc },
+    { key: 'documents', label: t.profile.prefs.documents.label, desc: t.profile.prefs.documents.desc },
+  ];
+
   const isTenantProfile =
     activeAptRel?.relationshipType === 'tenant' ||
     Boolean(authUser?.roles.includes('TENANT_RESIDENT') && !authUser?.roles.includes('PROPERTY_OWNER'));
   const aptCount = authUser?.apartments.length ?? 0;
-  const roleText = isTenantProfile
-    ? tDomain('personRole', 'tenant')
-    : aptCount > 1
-      ? format(t.domain.personRoleMultiOwner, { count: formatNumber(aptCount) })
-      : tDomain('personRole', 'owner');
+  const staffRoleLabels = (authUser?.roles ?? [])
+    .filter((r) => r === 'MANAGER' || r === 'ACCOUNTANT' || r === 'MAINTENANCE_STAFF')
+    .map((r) => t.management.residents.systemRoleLabels[r]);
+  const roleText =
+    aptCount === 0 && staffRoleLabels.length > 0
+      ? staffRoleLabels.join(' · ')
+      : activeAptRel
+      ? t.management.residents.relationshipLabels[activeAptRel.relationshipType]
+      : isTenantProfile
+      ? tDomain('personRole', 'tenant')
+      : aptCount > 1
+        ? format(t.domain.personRoleMultiOwner, { count: formatNumber(aptCount) })
+        : tDomain('personRole', 'owner');
 
   return (
     <div className="max-w-3xl mx-auto space-y-5 min-w-0">
@@ -156,8 +199,10 @@ export function ResidentProfile() {
             setFullName(displayName);
             setEmail(displayEmail);
             setPhone(displayPhone);
+            setEditError(null);
             setEditOpen(true);
           }}
+          data-testid="profile-edit-btn"
           className="self-start sm:self-center px-3.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer shrink-0 abr1-touch-chip"
         >
           <Edit3 className="w-3.5 h-3.5" />
@@ -232,33 +277,70 @@ export function ResidentProfile() {
       <div className="bg-surface-card border border-outline rounded-2xl p-4 sm:p-5 space-y-4 min-w-0">
         <h3 className="text-sm font-bold text-primary">{t.profile.notificationsTitle}</h3>
         <div className="divide-y divide-outline">
-          {prefKeys.map((key) => {
-            const active = notificationPrefs[key];
-            const pref = t.profile.prefs[key];
-            return (
-              <div key={key} className="py-3 first:pt-0 flex items-center justify-between gap-3 min-w-0">
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs sm:text-sm font-semibold text-primary break-words">{pref.label}</div>
-                  <div className="text-[11px] text-on-surface-muted break-words">{pref.desc}</div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={active}
-                  onClick={() => toggleNotificationPref(key)}
-                  className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${
-                    active ? 'bg-accent' : 'bg-outline'
-                  }`}
-                >
-                  <span
-                    className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
-                      active ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-            );
-          })}
+          {authUser
+            ? backendPrefEntries.map((pref) => {
+                const active = backendNotificationPrefs[pref.key];
+                const busy = notifBusyKey === pref.key;
+                return (
+                  <div key={pref.key} className="py-3 first:pt-0 flex items-center justify-between gap-3 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs sm:text-sm font-semibold text-primary break-words">{pref.label}</div>
+                      <div className="text-[11px] text-on-surface-muted break-words">{pref.desc}</div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={active}
+                      disabled={Boolean(notifBusyKey)}
+                      data-testid={`notif-toggle-${pref.key}`}
+                      onClick={async () => {
+                        setNotifBusyKey(pref.key);
+                        const res = await toggleBackendNotificationPrefWithApi(pref.key);
+                        setNotifBusyKey(null);
+                        if (!res.ok) {
+                          showToast(res.message);
+                        }
+                      }}
+                      className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer disabled:opacity-60 ${
+                        active ? 'bg-accent' : 'bg-outline'
+                      } ${busy ? 'animate-pulse' : ''}`}
+                    >
+                      <span
+                        className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                          active ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                );
+              })
+            : demoPrefKeys.map((key) => {
+                const active = notificationPrefs[key];
+                const pref = t.profile.prefs[key];
+                return (
+                  <div key={key} className="py-3 first:pt-0 flex items-center justify-between gap-3 min-w-0">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs sm:text-sm font-semibold text-primary break-words">{pref.label}</div>
+                      <div className="text-[11px] text-on-surface-muted break-words">{pref.desc}</div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={active}
+                      onClick={() => toggleNotificationPref(key)}
+                      className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 cursor-pointer ${
+                        active ? 'bg-accent' : 'bg-outline'
+                      }`}
+                    >
+                      <span
+                        className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                          active ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
 
           {/* Locked Emergency Alerts */}
           <div className="pt-3 flex items-center justify-between gap-3 min-w-0">
@@ -322,8 +404,19 @@ export function ResidentProfile() {
       </div>
 
       {/* Edit Profile Modal */}
-      <Modal open={editOpen} onClose={() => setEditOpen(false)} title={t.profile.editModalTitle}>
+      <Modal
+        open={editOpen}
+        onClose={() => {
+          if (!editSaving) setEditOpen(false);
+        }}
+        title={t.profile.editModalTitle}
+      >
         <form onSubmit={handleSaveProfile} className="space-y-4">
+          {editError && (
+            <div className="p-3 rounded-lg bg-danger-surface text-danger text-xs font-medium" role="alert">
+              {editError}
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-on-surface mb-1">
               {t.profile.fullNameLabel}
@@ -332,6 +425,7 @@ export function ResidentProfile() {
               type="text"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
+              data-testid="profile-fullname-input"
               className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
             />
           </div>
@@ -343,8 +437,9 @@ export function ResidentProfile() {
               type="email"
               dir="ltr"
               value={email}
+              disabled={Boolean(authUser)}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start disabled:opacity-60 disabled:cursor-not-allowed"
             />
           </div>
           <div>
@@ -356,12 +451,15 @@ export function ResidentProfile() {
               dir="ltr"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
+              data-testid="profile-phone-input"
               className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary text-start"
             />
           </div>
           <button
             type="submit"
-            className="w-full py-2.5 rounded-xl bg-primary hover:bg-secondary text-on-primary text-xs font-semibold cursor-pointer"
+            disabled={editSaving}
+            data-testid="profile-save-btn"
+            className="w-full py-2.5 rounded-xl bg-primary hover:bg-secondary disabled:opacity-60 text-on-primary text-xs font-semibold cursor-pointer"
           >
             {t.profile.saveChangesBtn}
           </button>

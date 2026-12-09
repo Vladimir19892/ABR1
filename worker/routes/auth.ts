@@ -43,8 +43,10 @@ function toPublicUser(actor: AuthenticatedActor) {
   return {
     personId: actor.personId,
     email: actor.email,
+    phone: actor.phone,
     legalOriginalName: actor.legalOriginalName,
     preferredLanguage: actor.preferredLanguage,
+    notificationPrefs: actor.notificationPrefs,
     status: actor.status,
     roles: actor.roles,
     apartments: actor.apartments,
@@ -417,6 +419,8 @@ export async function handleAuthLogout(
   );
 }
 
+const VALID_LANGUAGES = new Set(['ru', 'tr', 'en', 'uk', 'fa', 'bs']);
+
 export async function handleGetMe(
   request: Request,
   env: Env,
@@ -432,6 +436,162 @@ export async function handleGetMe(
         expiresAt: actor.session.expiresAt,
         lastActivityAt: actor.session.lastActivityAt,
       },
+    },
+    env,
+    ctx,
+    200
+  );
+}
+
+export async function handleUpdateMe(
+  request: Request,
+  env: Env,
+  ctx: RequestContext
+): Promise<Response> {
+  assertAllowedMethod(request, ['PATCH']);
+  if (!isSameOriginAllowed(request, env)) {
+    throw new ApiHttpError(403, 'ORIGIN_NOT_ALLOWED', 'Cross-origin request denied.');
+  }
+  const actor = await requireAuth(request, env, ctx, { requireCsrf: true });
+
+  const body = await parseJsonBody<{
+    legalOriginalName?: unknown;
+    phone?: unknown;
+    preferredLanguage?: unknown;
+  }>(request);
+
+  if (
+    body.legalOriginalName === undefined &&
+    body.phone === undefined &&
+    body.preferredLanguage === undefined
+  ) {
+    throw new ApiHttpError(
+      400,
+      'VALIDATION_ERROR',
+      'Provide at least one profile field (legalOriginalName, phone, preferredLanguage).'
+    );
+  }
+
+  let nextName = actor.legalOriginalName;
+  if (body.legalOriginalName !== undefined) {
+    const trimmed = typeof body.legalOriginalName === 'string' ? body.legalOriginalName.trim() : '';
+    if (trimmed.length < 2 || trimmed.length > 120) {
+      throw new ApiHttpError(
+        400,
+        'VALIDATION_ERROR',
+        'legalOriginalName must be between 2 and 120 characters.'
+      );
+    }
+    nextName = trimmed;
+  }
+
+  let nextPhone = actor.phone;
+  if (body.phone !== undefined) {
+    if (body.phone === null || body.phone === '') {
+      nextPhone = null;
+    } else if (typeof body.phone === 'string') {
+      const trimmedPhone = body.phone.trim();
+      if (trimmedPhone.length > 40) {
+        throw new ApiHttpError(400, 'VALIDATION_ERROR', 'phone cannot exceed 40 characters.');
+      }
+      nextPhone = trimmedPhone || null;
+    } else {
+      throw new ApiHttpError(400, 'VALIDATION_ERROR', 'phone must be a string or null.');
+    }
+  }
+
+  let nextLang = actor.preferredLanguage;
+  if (body.preferredLanguage !== undefined) {
+    if (typeof body.preferredLanguage !== 'string' || !VALID_LANGUAGES.has(body.preferredLanguage)) {
+      throw new ApiHttpError(400, 'INVALID_LANGUAGE', 'Unsupported preferredLanguage.');
+    }
+    nextLang = body.preferredLanguage;
+  }
+
+  const nowIso = new Date().toISOString();
+  await env.DB.prepare(
+    `UPDATE people
+     SET legal_original_name = ?, phone = ?, preferred_language = ?, updated_at = ?
+     WHERE id = ?`
+  )
+    .bind(nextName, nextPhone, nextLang, nowIso, actor.personId)
+    .run();
+
+  await writeAuditLog(env, {
+    actorPersonId: actor.personId,
+    action: 'me.profile.updated',
+    targetKind: 'person',
+    targetId: actor.personId,
+    metadata: {
+      previousName: actor.legalOriginalName,
+      legalOriginalName: nextName,
+      previousPhone: actor.phone,
+      phone: nextPhone,
+      preferredLanguage: nextLang,
+    },
+    requestId: ctx.requestId,
+  });
+
+  const updatedActor = await loadActorByPersonId(env, actor.personId, actor.session);
+  return jsonSuccess(
+    {
+      user: toPublicUser(updatedActor ?? actor),
+    },
+    env,
+    ctx,
+    200
+  );
+}
+
+export async function handleUpdateMyNotifications(
+  request: Request,
+  env: Env,
+  ctx: RequestContext
+): Promise<Response> {
+  assertAllowedMethod(request, ['PATCH']);
+  if (!isSameOriginAllowed(request, env)) {
+    throw new ApiHttpError(403, 'ORIGIN_NOT_ALLOWED', 'Cross-origin request denied.');
+  }
+  const actor = await requireAuth(request, env, ctx, { requireCsrf: true });
+
+  const body = await parseJsonBody<Record<string, unknown>>(request);
+  const nextPrefs = {
+    charges: typeof body.charges === 'boolean' ? body.charges : actor.notificationPrefs.charges,
+    payments: typeof body.payments === 'boolean' ? body.payments : actor.notificationPrefs.payments,
+    requests: typeof body.requests === 'boolean' ? body.requests : actor.notificationPrefs.requests,
+    announcements:
+      typeof body.announcements === 'boolean'
+        ? body.announcements
+        : actor.notificationPrefs.announcements,
+    documents:
+      typeof body.documents === 'boolean' ? body.documents : actor.notificationPrefs.documents,
+  };
+
+  const nowIso = new Date().toISOString();
+  await env.DB.prepare(
+    'UPDATE people SET notification_prefs_json = ?, updated_at = ? WHERE id = ?'
+  )
+    .bind(JSON.stringify(nextPrefs), nowIso, actor.personId)
+    .run();
+
+  await writeAuditLog(env, {
+    actorPersonId: actor.personId,
+    action: 'me.notifications.updated',
+    targetKind: 'person',
+    targetId: actor.personId,
+    metadata: {
+      ...nextPrefs,
+      previousPrefs: actor.notificationPrefs,
+      newPrefs: nextPrefs,
+    },
+    requestId: ctx.requestId,
+  });
+
+  const updatedActor = await loadActorByPersonId(env, actor.personId, actor.session);
+  return jsonSuccess(
+    {
+      notificationPrefs: nextPrefs,
+      user: toPublicUser(updatedActor ?? actor),
     },
     env,
     ctx,

@@ -1,6 +1,10 @@
 import {
   ApartmentOccupancyStatus,
   ApartmentRelationshipType,
+  LiveAnnouncementAudience,
+  LiveAnnouncementStatus,
+  LiveDocumentCategory,
+  LiveDocumentVisibility,
   ManagementRoute,
   OccupancyStatus,
   RequestPriority,
@@ -297,6 +301,7 @@ export interface TranslationDictionary {
     toastDownloaded: string;
     originalAmountLabel: string;
     exchangeRateLabel: string;
+    fxRateDateLabel: string;
     tryEquivalentLabel: string;
     allocatedAmountLabel: string;
     remainingDebtLabel: string;
@@ -420,6 +425,9 @@ export interface TranslationDictionary {
     toastFileDownloaded: string;
     markedRead: string;
     markReadBtn: string;
+    loading: string;
+    retryBtn: string;
+    emptyList: string;
   };
 
   documents: {
@@ -433,6 +441,11 @@ export interface TranslationDictionary {
     previewHeading: string;
     downloadBtn: string;
     toastDownloaded: string;
+    loading: string;
+    retryBtn: string;
+    downloadFailed: string;
+    categories: Record<LiveDocumentCategory, string>;
+    visibilities: Record<LiveDocumentVisibility, string>;
   };
 
   profile: {
@@ -455,6 +468,7 @@ export interface TranslationDictionary {
       paymentConfirmations: NotificationPrefTranslation;
       requestStatuses: NotificationPrefTranslation;
       announcements: NotificationPrefTranslation;
+      documents: NotificationPrefTranslation;
     };
     emergencyTitle: string;
     emergencyDesc: string;
@@ -648,6 +662,7 @@ export interface TranslationDictionary {
       noLinkedOwner: string;
       currencyLabel: string;
       rateLabel: string;
+      fxRateDateLabel: string;
       voidBtn: string;
       reverseBtn: string;
       financeLoading: string;
@@ -665,6 +680,7 @@ export interface TranslationDictionary {
       occupancySavedToast: string;
       addPersonBtn: string;
       editRelBtn: string;
+      transferRelBtn: string;
       endRelBtn: string;
       personLabel: string;
       selectPersonPlaceholder: string;
@@ -675,6 +691,17 @@ export interface TranslationDictionary {
       relSavedToast: string;
       relEndedToast: string;
       relTypeChangeHint: string;
+      transferSavedToast: string;
+      transferModalTitle: string;
+      transferSubtitle: string;
+      transferTargetAptLabel: string;
+      transferDateLabel: string;
+      transferReasonLabel: string;
+      transferReasonPlaceholder: string;
+      transferSourceOccLabel: string;
+      keepOccupancyOption: string;
+      transferTargetOccLabel: string;
+      transferSubmitBtn: string;
       ownersSectionTitle: string;
       occupantsSectionTitle: string;
       primaryBadge: string;
@@ -777,6 +804,9 @@ export interface TranslationDictionary {
       validFromLabel: string;
       validToLabel: string;
       relSavedToast: string;
+      editPersonBtn: string;
+      editPersonModalTitle: string;
+      personUpdatedToast: string;
       historyTitle: string;
       historyEmpty: string;
       endedLabel: string;
@@ -846,6 +876,7 @@ export interface TranslationDictionary {
       includeReversedLabel: string;
       currencyLabel: string;
       exchangeRateLabel: string;
+      fxRateDateLabel: string;
       exchangeRateHint: string;
       tryPreviewLabel: string;
       paymentDateLabel: string;
@@ -990,6 +1021,14 @@ export interface TranslationDictionary {
       todayLabel: string;
       previewHeadingFallback: string;
       previewBodyFallback: string;
+      validationError: string;
+      audienceLabels: Record<LiveAnnouncementAudience, string>;
+      workWindowLabel: string;
+      workWindowPlaceholder: string;
+      emptyList: string;
+      readCountLabel: string;
+      statusLabels: Record<LiveAnnouncementStatus, string>;
+      publishItemBtn: string;
     };
     documentCenter: {
       title: string;
@@ -1009,6 +1048,18 @@ export interface TranslationDictionary {
       categoryLabel: string;
       accessLabel: string;
       uploadSubmitBtn: string;
+      emptyList: string;
+      downloadBtn: string;
+      deleteBtn: string;
+      validationTitle: string;
+      errorGeneric: string;
+      deletedToast: string;
+      summaryLabel: string;
+      summaryPlaceholder: string;
+      bodyLabel: string;
+      bodyPlaceholder: string;
+      fileLabel: string;
+      fileHint: string;
     };
     reports: {
       title: string;
@@ -1044,6 +1095,7 @@ export interface TranslationDictionary {
       colCurrency: string;
       colOriginalAmount: string;
       colExchangeRate: string;
+      colFxRateDate: string;
       colTryEquivalent: string;
       colStatus: string;
     };

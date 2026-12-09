@@ -12,14 +12,16 @@ import {
   Menu,
   Search,
   Settings,
+  User,
   Users,
   Wrench,
   X,
 } from 'lucide-react';
 import { SUPPORTED_LANGUAGES, TRANSLATIONS } from '../../i18n/translations';
 import { useTranslation } from '../../i18n/useTranslation';
+import { getFinanceApartments } from '../../services/financeApi';
 import { useAbr1 } from '../../store/abr1Store';
-import { LanguageCode, ManagementRoute } from '../../types/abr1';
+import type { FinanceApartmentSummaryItem, LanguageCode, ManagementRoute } from '../../types/abr1';
 import { formatApartmentCode, getTodayFormatted } from '../../utils/formatters';
 import { BrandMark } from '../common/BrandMark';
 
@@ -33,6 +35,7 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
     activeApartmentId,
     logoutWithApi,
     apartments,
+    financeVersion,
     serviceDeskRequests,
     hasServiceDeskAccess,
     setSelectedAdminApartmentId,
@@ -59,6 +62,23 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [quickSearch, setQuickSearch] = useState('');
+  const [liveApartments, setLiveApartments] = useState<FinanceApartmentSummaryItem[] | null>(null);
+
+  useEffect(() => {
+    if (!authUser || (!isManager && !isAccountant)) {
+      setLiveApartments(null);
+      return;
+    }
+    let cancelled = false;
+    void getFinanceApartments().then((res) => {
+      if (!cancelled && res.ok) {
+        setLiveApartments(res.data.apartments);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authUser, financeVersion, isAccountant, isManager]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -152,6 +172,13 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
       active: managementRoute === 'settings',
       visible: isManager,
     },
+    {
+      id: 'profile',
+      label: t.nav.profile,
+      Icon: User,
+      active: managementRoute === 'profile',
+      visible: Boolean(authUser),
+    },
   ];
 
   const navItems = allNavItems.filter((item) => item.visible);
@@ -162,17 +189,33 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
     if (!q) return;
 
     if (!isStaffOnly) {
-      const aptMatch = apartments.find(
-        (a) =>
-          a.id.toLowerCase() === q ||
-          formatApartmentCode(a.id, a.block).toLowerCase() === q ||
-          a.ownerName.toLowerCase().includes(q)
-      );
-      if (aptMatch) {
-        setSelectedAdminApartmentId(aptMatch.id);
-        setManagementRoute('apartment-details');
-        setQuickSearch('');
-        return;
+      if (liveApartments) {
+        const aptMatch = liveApartments.find(
+          (a) =>
+            a.apartmentId.toLowerCase() === q ||
+            formatApartmentCode(a.apartmentId, a.block, a.unitNumber).toLowerCase() === q ||
+            (a.ownerName ?? '').toLowerCase().includes(q) ||
+            (a.occupantName ?? '').toLowerCase().includes(q)
+        );
+        if (aptMatch) {
+          setSelectedAdminApartmentId(aptMatch.apartmentId);
+          setManagementRoute('apartment-details');
+          setQuickSearch('');
+          return;
+        }
+      } else if (!authUser) {
+        const aptMatch = apartments.find(
+          (a) =>
+            a.id.toLowerCase() === q ||
+            formatApartmentCode(a.id, a.block).toLowerCase() === q ||
+            a.ownerName.toLowerCase().includes(q)
+        );
+        if (aptMatch) {
+          setSelectedAdminApartmentId(aptMatch.id);
+          setManagementRoute('apartment-details');
+          setQuickSearch('');
+          return;
+        }
       }
     }
 
@@ -198,9 +241,12 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const apartmentRouteCount = authUser ? liveApartments?.length : apartments.length;
   const currentRouteTitle =
     managementRoute === 'apartments'
-      ? format(t.management.routeTitles.apartments, { count: formatNumber(apartments.length) })
+      ? apartmentRouteCount !== undefined
+        ? format(t.management.routeTitles.apartments, { count: formatNumber(apartmentRouteCount) })
+        : t.management.apartments.title
       : isStaffOnly && (managementRoute === 'maintenance' || managementRoute === 'maintenance-details')
       ? t.serviceDesk.management.staffTitle
       : t.management.routeTitles[managementRoute];
@@ -239,6 +285,7 @@ export function ManagementLayout({ children }: { children: React.ReactNode }) {
           <button
             key={item.id}
             type="button"
+            data-testid={`mgmt-nav-${item.id}`}
             onClick={() => {
               setManagementRoute(item.id);
               setMobileMenuOpen(false);

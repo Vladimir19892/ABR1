@@ -1,4 +1,4 @@
-import { AuthUser } from '../types/abr1';
+import { AuthUser, BackendNotificationPrefs, LanguageCode } from '../types/abr1';
 
 let csrfTokenMemory: string | null = null;
 let nativeSessionTokenMemory: string | null = null;
@@ -306,4 +306,27 @@ export async function completeAccountRecovery(payload: {
     clearMemoryAuthTokens();
   }
   return res;
+}
+
+export async function updateMyProfile(payload: {
+  legalOriginalName?: string;
+  phone?: string | null;
+  preferredLanguage?: LanguageCode;
+}): Promise<ApiResponse<{ user: AuthUser }>> {
+  return apiRequest<{ user: AuthUser }>('/api/v1/me', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateMyNotificationPrefs(
+  payload: Partial<BackendNotificationPrefs>
+): Promise<ApiResponse<{ notificationPrefs: BackendNotificationPrefs; user: AuthUser }>> {
+  return apiRequest<{ notificationPrefs: BackendNotificationPrefs; user: AuthUser }>(
+    '/api/v1/me/notifications',
+    {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }
+  );
 }

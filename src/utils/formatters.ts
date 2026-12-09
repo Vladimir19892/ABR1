@@ -405,3 +405,12 @@ export function formatApartmentCode(
   return '—';
 }
 
+export function formatFileBytes(bytes: number, formatNumber?: (val: number) => string): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const fmt = formatNumber ?? ((n: number) => String(n));
+  if (bytes < 1024) return `${fmt(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${fmt(Math.max(1, Math.round(bytes / 1024)))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+

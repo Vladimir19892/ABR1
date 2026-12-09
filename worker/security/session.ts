@@ -278,7 +278,7 @@ export async function resolveSession(request: Request, env: Env): Promise<Sessio
 
   const tokenHash = await sha256Hex(rawToken);
   const row = await env.DB.prepare(
-    `SELECT s.id, s.person_id, s.csrf_token_hash, s.expires_at, s.last_activity_at, s.revoked_at, p.status AS person_status
+    `SELECT s.id, s.person_id, s.csrf_token_hash, s.remember_me, s.expires_at, s.last_activity_at, s.revoked_at, p.status AS person_status
      FROM sessions s
      INNER JOIN people p ON p.id = s.person_id
      WHERE s.token_hash = ?
@@ -289,6 +289,7 @@ export async function resolveSession(request: Request, env: Env): Promise<Sessio
       id: string;
       person_id: string;
       csrf_token_hash: string;
+      remember_me: number;
       expires_at: string;
       last_activity_at: string;
       revoked_at: string | null;
@@ -312,10 +313,20 @@ export async function resolveSession(request: Request, env: Env): Promise<Sessio
 
   const lastActivityMs = Date.parse(row.last_activity_at);
   let lastActivityAt = row.last_activity_at;
-  if (!Number.isFinite(lastActivityMs) || nowMs - lastActivityMs >= ACTIVITY_TOUCH_INTERVAL_MS) {
+  let expiresAt = row.expires_at;
+  const remainingMs = expiresMs - nowMs;
+  const slidingThresholdMs = Math.floor((REMEMBER_ME_TTL_SECONDS * 1000) / 2);
+  const shouldExtend = row.remember_me === 1 && remainingMs < slidingThresholdMs;
+  const shouldTouchActivity =
+    !Number.isFinite(lastActivityMs) || nowMs - lastActivityMs >= ACTIVITY_TOUCH_INTERVAL_MS;
+
+  if (shouldExtend || shouldTouchActivity) {
     lastActivityAt = new Date(nowMs).toISOString();
-    await env.DB.prepare('UPDATE sessions SET last_activity_at = ? WHERE id = ?')
-      .bind(lastActivityAt, row.id)
+    if (shouldExtend) {
+      expiresAt = new Date(nowMs + REMEMBER_ME_TTL_SECONDS * 1000).toISOString();
+    }
+    await env.DB.prepare('UPDATE sessions SET last_activity_at = ?, expires_at = ? WHERE id = ?')
+      .bind(lastActivityAt, expiresAt, row.id)
       .run();
   }
 
@@ -324,7 +335,7 @@ export async function resolveSession(request: Request, env: Env): Promise<Sessio
       id: row.id,
       personId: row.person_id,
       csrfTokenHash: row.csrf_token_hash,
-      expiresAt: row.expires_at,
+      expiresAt,
       lastActivityAt,
     },
     shouldClearCookie: false,

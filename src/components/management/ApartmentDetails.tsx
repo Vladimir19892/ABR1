@@ -2,8 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRightLeft,
   CreditCard,
+  Download,
   Edit3,
+  FileText,
   History,
   Loader2,
   Plus,
@@ -16,8 +19,10 @@ import { useTranslation } from '../../i18n/useTranslation';
 import {
   getAdminApartmentDetail,
   linkAdminPersonApartment,
+  listAdminApartments,
   listAdminPeople,
   setAdminFinanceAccess,
+  transferAdminApartmentLink,
   unlinkAdminPersonApartment,
   updateAdminApartment,
   updateAdminApartmentOccupancy,
@@ -25,9 +30,11 @@ import {
   updateAdminPersonApartment,
   type AdminApartmentAuditEvent,
   type AdminApartmentDetailResponse,
+  type AdminApartmentOption,
   type AdminApartmentPersonLink,
   type AdminPersonRecord,
 } from '../../services/adminApi';
+import { downloadDocumentFileBlob } from '../../services/commsApi';
 import {
   createFinanceIdempotencyKey,
   getFinanceApartmentDetail,
@@ -46,6 +53,7 @@ import {
   type FinanceApartmentSummaryItem,
   type FinanceCurrency,
   type FinancePaymentMethod,
+  type LiveDocumentItem,
   type OccupancyStatus,
 } from '../../types/abr1';
 import { AdaptiveDataView } from '../common/AdaptiveDataView';
@@ -53,6 +61,7 @@ import { Modal } from '../common/Modal';
 import { ServiceDeskStatusLabel } from '../common/StatusLabel';
 import {
   formatApartmentCode,
+  formatFileBytes,
   getCurrentPeriodKey,
   getInitialFxRateInput,
 } from '../../utils/formatters';
@@ -124,6 +133,10 @@ export function ApartmentDetails() {
     serviceDeskRequests,
     hasServiceDeskAccess,
     documents,
+    liveDocuments,
+    documentsLoading,
+    documentsError,
+    refreshDocuments,
     setManagementRoute,
     setSelectedRequestId,
     updateApartmentOccupancy,
@@ -208,11 +221,28 @@ export function ApartmentDetails() {
   const [relRowBusyKey, setRelRowBusyKey] = useState<string | null>(null);
   const [relRowError, setRelRowError] = useState<string | null>(null);
 
+  // Transfer Relationship Modal State (MANAGER)
+  const [adminApartmentsOptions, setAdminApartmentsOptions] = useState<AdminApartmentOption[]>([]);
+  const [aptsOptionsLoaded, setAptsOptionsLoaded] = useState(false);
+  const [transferRel, setTransferRel] = useState<AdminApartmentPersonLink | null>(null);
+  const [transferTargetAptId, setTransferTargetAptId] = useState('');
+  const [transferRelType, setTransferRelType] = useState<ApartmentRelationshipType>('owner');
+  const [transferPrimary, setTransferPrimary] = useState(false);
+  const [transferFinance, setTransferFinance] = useState(false);
+  const [transferDate, setTransferDate] = useState(() => getIstanbulTodayIsoClient());
+  const [transferReason, setTransferReason] = useState('');
+  const [transferSourceOcc, setTransferSourceOcc] = useState<'' | ApartmentOccupancyStatus>('');
+  const [transferTargetOcc, setTransferTargetOcc] = useState<'' | ApartmentOccupancyStatus>('');
+  const [transferSubmitting, setTransferSubmitting] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
+  const [docDownloadId, setDocDownloadId] = useState<string | null>(null);
+
   // Payment Modal State
   const [payOpen, setPayOpen] = useState(false);
   const [payAmount, setPayAmount] = useState('2400');
   const [payCurrency, setPayCurrency] = useState<FinanceCurrency>('TRY');
   const [payExchangeRate, setPayExchangeRate] = useState('');
+  const [payFxRateDate, setPayFxRateDate] = useState<string>(() => getIstanbulTodayIsoClient());
   const [payDate, setPayDate] = useState<string>(() => getIstanbulTodayIsoClient());
   const [payPeriodKey, setPayPeriodKey] = useState<string>(() => getCurrentPeriodKey());
   const [payApiMethod, setPayApiMethod] = useState<FinancePaymentMethod>('bank_transfer');
@@ -342,6 +372,22 @@ export function ApartmentDetails() {
     }
   }, [isManager, peopleOptionsLoaded, relPersonId]);
 
+  const ensureAdminApartmentsLoaded = useCallback(async (): Promise<AdminApartmentOption[]> => {
+    if (!isManager) return [];
+    if (aptsOptionsLoaded) return adminApartmentsOptions;
+    try {
+      const res = await listAdminApartments();
+      if (res.ok) {
+        setAdminApartmentsOptions(res.data.apartments);
+        setAptsOptionsLoaded(true);
+        return res.data.apartments;
+      }
+    } catch {
+      // handled on submit if missing
+    }
+    return adminApartmentsOptions;
+  }, [adminApartmentsOptions, aptsOptionsLoaded, isManager]);
+
   const d1Apartment = d1Detail?.apartment ?? null;
   const activeRelationships = d1Detail?.activeRelationships ?? [];
   const historicalRelationships = d1Detail?.historicalRelationships ?? [];
@@ -422,6 +468,48 @@ export function ApartmentDetails() {
       d.visibility === 'Собственники' ||
       (displayBlock ? d.visibility === `Блок ${displayBlock}` : false)
   );
+  const liveAptDocs = useMemo(
+    () =>
+      liveDocuments.filter(
+        (d) =>
+          d.visibility === 'all' ||
+          d.visibility === 'owners' ||
+          (displayBlock ? d.visibility === displayBlock : false) ||
+          (isManager && d.visibility === 'management')
+      ),
+    [displayBlock, isManager, liveDocuments]
+  );
+
+  const handleDownloadLiveDoc = async (doc: LiveDocumentItem) => {
+    setDocDownloadId(doc.id);
+    try {
+      const res = await downloadDocumentFileBlob(doc.id, true);
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        showToast(res.message || t.documents.downloadFailed);
+        return;
+      }
+      const objectUrl = URL.createObjectURL(res.blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = res.filename || doc.originalFilename || `${doc.title}.${doc.fileFormat.toLowerCase()}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      showToast(
+        format(t.documents.toastDownloaded, {
+          title: doc.title,
+          ext: doc.fileFormat.toLowerCase(),
+        })
+      );
+    } finally {
+      setDocDownloadId(null);
+    }
+  };
 
   const fallbackLedgerRows = (() => {
     const sorted = [...aptTxs].reverse();
@@ -728,6 +816,67 @@ export function ApartmentDetails() {
     }
   };
 
+  const openTransferModal = async (rel: AdminApartmentPersonLink) => {
+    setTransferError(null);
+    setTransferRel(rel);
+    setTransferRelType(rel.relationshipType);
+    setTransferPrimary(rel.isPrimaryContact);
+    setTransferFinance(rel.canViewFinances);
+    setTransferDate(getIstanbulTodayIsoClient());
+    setTransferReason('');
+    setTransferSourceOcc('');
+    setTransferTargetOcc('');
+    const loadedApts = await ensureAdminApartmentsLoaded();
+    const candidates = loadedApts.filter((a) => a.apartmentId !== targetAptId);
+    setTransferTargetAptId(candidates[0]?.apartmentId ?? '');
+  };
+
+  const handleTransferSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isManager || !transferRel) return;
+    if (!transferTargetAptId) {
+      setTransferError(t.management.residents.validationApartmentRequired);
+      return;
+    }
+
+    setTransferSubmitting(true);
+    setTransferError(null);
+    try {
+      const res = await transferAdminApartmentLink({
+        sourceRelationshipId: transferRel.relationshipId,
+        targetApartmentId: transferTargetAptId,
+        relationshipType: transferRelType,
+        isPrimaryContact: transferPrimary,
+        canViewFinances: transferFinance,
+        transferDate: transferDate || undefined,
+        reason: transferReason.trim() || undefined,
+        sourceOccupancyStatus: transferSourceOcc || undefined,
+        targetOccupancyStatus: transferTargetOcc || undefined,
+      });
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleApiUnauthorized();
+          return;
+        }
+        setTransferError(mapAdminError(res.code, res.message));
+        return;
+      }
+      const nextCode = formatApartmentCode(
+        res.data.targetApartmentId,
+        res.data.block,
+        res.data.unitNumber
+      );
+      setTransferRel(null);
+      showToast(format(t.management.aptDetails.transferSavedToast, { target: nextCode }));
+      await loadApartmentData();
+      bumpFinanceVersion();
+    } catch {
+      setTransferError(t.management.residents.errorCodes.NETWORK_ERROR);
+    } finally {
+      setTransferSubmitting(false);
+    }
+  };
+
   const handleQuickPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isFinanceStaff) {
@@ -768,6 +917,7 @@ export function ApartmentDetails() {
         method: payApiMethod,
         currency: payCurrency,
         exchangeRate: payCurrency === 'TRY' ? undefined : payExchangeRate.trim(),
+        fxRateDate: payCurrency === 'TRY' ? undefined : payFxRateDate || payDate,
         amount: payAmount.trim(),
         comment: payComment.trim() || undefined,
       });
@@ -785,6 +935,7 @@ export function ApartmentDetails() {
       setPayOpen(false);
       setPayComment('');
       setPayExchangeRate('');
+      setPayFxRateDate(payDate);
       setPayCurrency('TRY');
       setPayIdemKey(createFinanceIdempotencyKey());
       showToast(
@@ -967,6 +1118,29 @@ export function ApartmentDetails() {
         if (typeof vTo === 'string') {
           parts.push(`→ ${formatDate(vTo)}`);
         }
+      } else if (ev.action === 'admin.apartment_relationship.transferred') {
+        const srcCode =
+          typeof m.sourceFormattedCode === 'string'
+            ? m.sourceFormattedCode
+            : typeof m.sourceApartmentId === 'string'
+            ? formatApartmentCode(m.sourceApartmentId)
+            : '';
+        const tgtCode =
+          typeof m.targetFormattedCode === 'string'
+            ? m.targetFormattedCode
+            : typeof m.targetApartmentId === 'string'
+            ? formatApartmentCode(m.targetApartmentId)
+            : '';
+        if (srcCode && tgtCode) {
+          parts.push(`${srcCode} → ${tgtCode}`);
+        }
+        const relT = m.relationshipType as ApartmentRelationshipType | undefined;
+        if (relT && t.management.residents.relationshipLabels[relT]) {
+          parts.push(t.management.residents.relationshipLabels[relT]);
+        }
+        if (typeof m.reason === 'string' && m.reason.trim()) {
+          parts.push(m.reason.trim());
+        }
       } else if (
         ev.action === 'admin.finance_access.granted' ||
         ev.action === 'admin.finance_access.revoked'
@@ -1074,6 +1248,16 @@ export function ApartmentDetails() {
               className="px-2.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-[11px] font-semibold text-primary cursor-pointer disabled:opacity-50 min-h-[38px]"
             >
               {finBusy ? t.management.residents.savingLabel : t.management.residents.toggleFinanceBtn}
+            </button>
+            <button
+              type="button"
+              disabled={Boolean(relRowBusyKey)}
+              onClick={() => void openTransferModal(p)}
+              data-testid={`apt-transfer-rel-${p.relationshipId}`}
+              className="px-2.5 py-2 rounded-xl border border-outline bg-surface hover:bg-accent-surface text-[11px] font-semibold text-primary inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 min-h-[38px]"
+            >
+              <ArrowRightLeft className="w-3 h-3" />
+              <span>{t.management.aptDetails.transferRelBtn}</span>
             </button>
             <button
               type="button"
@@ -1811,20 +1995,80 @@ export function ApartmentDetails() {
 
       {tab === 'docs' && (
         <div className="bg-surface-card border border-outline rounded-2xl divide-y divide-outline min-w-0">
-          {aptDocs.map((d) => {
-            const dLoc = localizeDoc(d);
-            return (
-              <div key={d.id} className="p-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs min-w-0">
-                <div className="min-w-0 flex-1">
-                  <div className="font-bold text-primary break-words">{dLoc.title}</div>
-                  <div className="text-on-surface-muted mt-0.5">
-                    {dLoc.category} · {formatDate(d.date)} · {dLoc.visibility}
+          {authUser ? (
+            documentsLoading && liveAptDocs.length === 0 ? (
+              <div className="p-6 flex items-center justify-center gap-2 text-xs text-on-surface-muted">
+                <Loader2 className="w-4 h-4 animate-spin text-secondary shrink-0" />
+                <span>{t.documents.loading}</span>
+              </div>
+            ) : documentsError ? (
+              <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-danger-surface/60 text-danger text-xs">
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="break-words">{documentsError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void refreshDocuments()}
+                  className="self-start sm:self-center px-3.5 py-2 rounded-xl bg-surface-card border border-danger/30 font-semibold text-danger cursor-pointer abr1-touch-chip"
+                >
+                  {t.documents.retryBtn}
+                </button>
+              </div>
+            ) : liveAptDocs.length === 0 ? (
+              <div className="p-6 text-center text-xs text-on-surface-muted">
+                {t.management.documentCenter.emptyList}
+              </div>
+            ) : (
+              liveAptDocs.map((d) => (
+                <div key={d.id} className="p-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs min-w-0">
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <FileText className="w-4 h-4 text-secondary shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-primary break-words">{d.title}</div>
+                      <div className="text-on-surface-muted mt-0.5 tabular-nums">
+                        {t.documents.categories[d.category]} · {formatDate(d.publishedAt || d.createdAt)} ·{' '}
+                        {t.documents.visibilities[d.visibility]}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-on-surface-muted">
+                      <bdi dir="ltr">
+                        {d.fileFormat} · {formatFileBytes(d.fileSizeBytes, formatNumber)}
+                      </bdi>
+                    </span>
+                    {d.hasFile && (
+                      <button
+                        type="button"
+                        disabled={docDownloadId === d.id}
+                        onClick={() => void handleDownloadLiveDoc(d)}
+                        className="px-2.5 py-1.5 rounded-lg border border-outline bg-surface hover:bg-accent-surface text-xs font-semibold text-primary inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>{t.management.documentCenter.downloadBtn}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
-                <span className="font-mono text-on-surface-muted shrink-0">{d.format}</span>
-              </div>
-            );
-          })}
+              ))
+            )
+          ) : (
+            aptDocs.map((d) => {
+              const dLoc = localizeDoc(d);
+              return (
+                <div key={d.id} className="p-4 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs min-w-0">
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold text-primary break-words">{dLoc.title}</div>
+                    <div className="text-on-surface-muted mt-0.5">
+                      {dLoc.category} · {formatDate(d.date)} · {dLoc.visibility}
+                    </div>
+                  </div>
+                  <span className="font-mono text-on-surface-muted shrink-0">{d.format}</span>
+                </div>
+              );
+            })
+          )}
         </div>
       )}
 
@@ -2341,6 +2585,187 @@ export function ApartmentDetails() {
         </form>
       </Modal>
 
+      {/* Transfer Relationship Modal (MANAGER) */}
+      <Modal
+        open={Boolean(transferRel)}
+        onClose={() => {
+          if (!transferSubmitting) setTransferRel(null);
+        }}
+        title={format(t.management.aptDetails.transferModalTitle, {
+          name: transferRel?.legalOriginalName ?? '',
+        })}
+      >
+        {transferRel && (
+          <form onSubmit={handleTransferSubmit} className="space-y-4">
+            <div className="p-3 rounded-xl bg-surface border border-outline text-xs text-on-surface-muted">
+              {format(t.management.aptDetails.transferSubtitle, { apt: displayCode })}
+            </div>
+
+            {transferError && (
+              <div
+                className="p-3 rounded-xl bg-danger-surface border border-danger/30 text-danger text-xs flex items-start gap-2"
+                role="alert"
+                data-testid="apt-transfer-error"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span className="break-words">{transferError}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.transferTargetAptLabel}
+                </label>
+                <select
+                  value={transferTargetAptId}
+                  onChange={(e) => {
+                    setTransferError(null);
+                    setTransferTargetAptId(e.target.value);
+                  }}
+                  data-testid="apt-transfer-target-select"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                >
+                  {adminApartmentsOptions
+                    .filter((a) => a.apartmentId !== targetAptId)
+                    .map((a) => (
+                      <option key={a.apartmentId} value={a.apartmentId}>
+                        {formatApartmentCode(a.apartmentId, a.block, a.unitNumber)}
+                        {a.layout ? ` (${a.layout})` : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.residents.relationshipTypeLabel}
+                </label>
+                <select
+                  value={transferRelType}
+                  onChange={(e) => setTransferRelType(e.target.value as ApartmentRelationshipType)}
+                  data-testid="apt-transfer-reltype-select"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                >
+                  {ALL_RELATIONSHIP_TYPES.map((rt) => (
+                    <option key={rt} value={rt}>
+                      {t.management.residents.relationshipLabels[rt]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.transferDateLabel}
+                </label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={transferDate}
+                  onChange={(e) => setTransferDate(e.target.value)}
+                  data-testid="apt-transfer-date"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.transferReasonLabel}
+                </label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={transferReason}
+                  onChange={(e) => setTransferReason(e.target.value)}
+                  placeholder={t.management.aptDetails.transferReasonPlaceholder}
+                  data-testid="apt-transfer-reason"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-sm text-primary"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.transferSourceOccLabel}
+                </label>
+                <select
+                  value={transferSourceOcc}
+                  onChange={(e) => setTransferSourceOcc(e.target.value as '' | ApartmentOccupancyStatus)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-xs text-primary"
+                >
+                  <option value="">{t.management.aptDetails.keepOccupancyOption}</option>
+                  {APARTMENT_OCCUPANCY_STATUSES.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {t.management.apartments.occupancyLabels[opt]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.transferTargetOccLabel}
+                </label>
+                <select
+                  value={transferTargetOcc}
+                  onChange={(e) => setTransferTargetOcc(e.target.value as '' | ApartmentOccupancyStatus)}
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-outline bg-surface text-xs text-primary"
+                >
+                  <option value="">{t.management.aptDetails.keepOccupancyOption}</option>
+                  {APARTMENT_OCCUPANCY_STATUSES.map((opt) => (
+                    <option key={opt} value={opt}>
+                      {t.management.apartments.occupancyLabels[opt]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-4 text-xs">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={transferPrimary}
+                  onChange={(e) => setTransferPrimary(e.target.checked)}
+                  className="w-4 h-4 accent-primary"
+                />
+                <span>{t.management.residents.primaryContactLabel}</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={transferFinance}
+                  onChange={(e) => setTransferFinance(e.target.checked)}
+                  className="w-4 h-4 accent-primary"
+                />
+                <span>{t.management.residents.financeAccessLabel}</span>
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setTransferRel(null)}
+                disabled={transferSubmitting}
+                className="px-4 py-2.5 rounded-xl border border-outline bg-surface text-xs font-semibold text-primary cursor-pointer"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="submit"
+                disabled={transferSubmitting || !transferTargetAptId}
+                data-testid="apt-transfer-submit-btn"
+                className="px-4 py-2.5 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-60 inline-flex items-center gap-2"
+              >
+                {transferSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                {t.management.aptDetails.transferSubmitBtn}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+
       {/* Quick Record Payment Modal */}
       <Modal
         open={payOpen}
@@ -2399,7 +2824,7 @@ export function ApartmentDetails() {
           </div>
 
           {isFinanceStaff && payCurrency !== 'TRY' && (
-            <div className="p-3 rounded-xl bg-surface border border-outline grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div className="p-3 rounded-xl bg-surface border border-outline grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <div>
                 <label className="block text-xs font-semibold text-on-surface mb-1">
                   {t.management.aptDetails.rateLabel}
@@ -2416,6 +2841,21 @@ export function ApartmentDetails() {
                     setPayIdemKey(createFinanceIdempotencyKey());
                   }}
                   className="w-full px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-sm font-bold text-primary tabular-nums"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-on-surface mb-1">
+                  {t.management.aptDetails.fxRateDateLabel}
+                </label>
+                <input
+                  type="date"
+                  dir="ltr"
+                  value={payFxRateDate}
+                  onChange={(e) => {
+                    setPayFxRateDate(e.target.value);
+                    setPayIdemKey(createFinanceIdempotencyKey());
+                  }}
+                  className="w-full px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-sm text-primary"
                 />
               </div>
               <div className="text-xs">

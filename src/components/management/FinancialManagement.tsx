@@ -123,6 +123,7 @@ export function FinancialManagement() {
   const [payAmount, setPayAmount] = useState('2400');
   const [payCurrency, setPayCurrency] = useState<FinanceCurrency>('TRY');
   const [payExchangeRate, setPayExchangeRate] = useState('');
+  const [payFxRateDate, setPayFxRateDate] = useState<string>(() => getIstanbulTodayIsoClient());
   const [payDate, setPayDate] = useState<string>(() => getIstanbulTodayIsoClient());
   const [payApiMethod, setPayApiMethod] = useState<FinancePaymentMethod>('bank_transfer');
   const [payDemoMethod, setPayDemoMethod] = useState('Банковский перевод');
@@ -141,6 +142,7 @@ export function FinancialManagement() {
   const [chargeAmountTouched, setChargeAmountTouched] = useState(false);
   const [chargeCurrency, setChargeCurrency] = useState<FinanceCurrency>('TRY');
   const [chargeExchangeRate, setChargeExchangeRate] = useState('');
+  const [chargeFxRateDate, setChargeFxRateDate] = useState<string>(() => getIstanbulTodayIsoClient());
   const [chargeScope, setChargeScope] = useState<'all' | 'A' | 'B'>('all');
   const [chargeSpecial, setChargeSpecial] = useState(false);
   const [chargeTitle, setChargeTitle] = useState('');
@@ -155,6 +157,7 @@ export function FinancialManagement() {
   const [expenseAmount, setExpenseAmount] = useState('');
   const [expenseCurrency, setExpenseCurrency] = useState<FinanceCurrency>('TRY');
   const [expenseExchangeRate, setExpenseExchangeRate] = useState('');
+  const [expenseFxRateDate, setExpenseFxRateDate] = useState<string>(() => getIstanbulTodayIsoClient());
   const [expenseMethod, setExpenseMethod] = useState<FinancePaymentMethod>('bank_transfer');
   const [expenseDate, setExpenseDate] = useState<string>(() => getIstanbulTodayIsoClient());
   const [expenseComment, setExpenseComment] = useState('');
@@ -417,6 +420,7 @@ export function FinancialManagement() {
         method: payApiMethod,
         currency: payCurrency,
         exchangeRate: payCurrency === 'TRY' ? undefined : payExchangeRate.trim(),
+        fxRateDate: payCurrency === 'TRY' ? undefined : payFxRateDate || payDate,
         amount: payAmount.trim(),
         comment: payComment.trim() || undefined,
       });
@@ -436,6 +440,7 @@ export function FinancialManagement() {
       setPayOpen(false);
       setPayComment('');
       setPayExchangeRate('');
+      setPayFxRateDate(payDate);
       setPayCurrency('TRY');
       setPayIdemKey(createFinanceIdempotencyKey());
       const paidAptMeta = financeApartments.find((a) => a.apartmentId === res.data.apartmentId);
@@ -498,6 +503,7 @@ export function FinancialManagement() {
           comment: chargeComment.trim() || undefined,
           currency: chargeCurrency,
           exchangeRate: chargeCurrency === 'TRY' ? undefined : chargeExchangeRate.trim(),
+          fxRateDate: chargeCurrency === 'TRY' ? undefined : chargeFxRateDate || getIstanbulTodayIsoClient(),
           amount: chargeAmount.trim(),
         });
 
@@ -531,6 +537,7 @@ export function FinancialManagement() {
           comment: chargeComment.trim() || undefined,
           currency: chargeCurrency,
           exchangeRate: chargeCurrency === 'TRY' ? undefined : chargeExchangeRate.trim(),
+          fxRateDate: chargeCurrency === 'TRY' ? undefined : chargeFxRateDate || getIstanbulTodayIsoClient(),
           amount: chargeAmount.trim(),
         });
 
@@ -557,6 +564,7 @@ export function FinancialManagement() {
       setChargeTitle('');
       setChargeComment('');
       setChargeExchangeRate('');
+      setChargeFxRateDate(getIstanbulTodayIsoClient());
       setChargeCurrency('TRY');
       setChargeIdemKey(createFinanceIdempotencyKey());
       bumpFinanceVersion();
@@ -597,6 +605,7 @@ export function FinancialManagement() {
         method: expenseMethod,
         currency: expenseCurrency,
         exchangeRate: expenseCurrency === 'TRY' ? undefined : expenseExchangeRate.trim(),
+        fxRateDate: expenseCurrency === 'TRY' ? undefined : expenseFxRateDate || expenseDate,
         amount: expenseAmount.trim(),
       });
 
@@ -613,6 +622,7 @@ export function FinancialManagement() {
       setExpenseAmount('');
       setExpenseComment('');
       setExpenseExchangeRate('');
+      setExpenseFxRateDate(expenseDate);
       setExpenseCurrency('TRY');
       setExpenseIdemKey(createFinanceIdempotencyKey());
       showToast(format(t.management.finances.toasts.expenseSaved, { code: res.data.expenseCode }));
@@ -751,11 +761,17 @@ export function FinancialManagement() {
     if (!isFinanceStaff) {
       return { all: 40, A: 20, B: 20 };
     }
-    const countAll = financeApartments.length || summary?.kpis.totalApartments || 40;
-    const countA = financeApartments.filter((a) => a.block === 'A').length || 20;
-    const countB = financeApartments.filter((a) => a.block === 'B').length || 20;
+    const countAll = financeApartments.length || summary?.kpis.totalApartments || 0;
+    const countA =
+      financeApartments.length > 0
+        ? financeApartments.filter((a) => a.block === 'A').length
+        : (summary?.kpis.blockACount ?? 0);
+    const countB =
+      financeApartments.length > 0
+        ? financeApartments.filter((a) => a.block === 'B').length
+        : (summary?.kpis.blockBCount ?? 0);
     return { all: countAll, A: countA, B: countB };
-  }, [financeApartments, isFinanceStaff, summary?.kpis.totalApartments]);
+  }, [financeApartments, isFinanceStaff, summary?.kpis.blockACount, summary?.kpis.blockBCount, summary?.kpis.totalApartments]);
 
   return (
     <div className="space-y-5 min-w-0">
@@ -1672,7 +1688,7 @@ export function FinancialManagement() {
 
           {isFinanceStaff && chargeCurrency !== 'TRY' && (
             <div className="p-3 rounded-xl bg-surface border border-outline space-y-2">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                 <div className="min-w-0">
                   <label className="block text-xs font-semibold text-on-surface mb-1">
                     {t.management.finances.exchangeRateLabel}
@@ -1689,6 +1705,21 @@ export function FinancialManagement() {
                       setChargeIdemKey(createFinanceIdempotencyKey());
                     }}
                     className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-sm font-bold text-primary tabular-nums"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-semibold text-on-surface mb-1">
+                    {t.management.finances.fxRateDateLabel}
+                  </label>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    value={chargeFxRateDate}
+                    onChange={(e) => {
+                      setChargeFxRateDate(e.target.value);
+                      setChargeIdemKey(createFinanceIdempotencyKey());
+                    }}
+                    className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-sm text-primary"
                   />
                 </div>
                 <div className="text-xs">
@@ -2004,7 +2035,7 @@ export function FinancialManagement() {
               </div>
 
               {expenseCurrency !== 'TRY' && (
-                <div className="p-3 rounded-xl bg-surface border border-outline grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div className="p-3 rounded-xl bg-surface border border-outline grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                   <div className="min-w-0">
                     <label className="block text-xs font-semibold text-on-surface mb-1">
                       {t.management.finances.exchangeRateLabel}
@@ -2021,6 +2052,21 @@ export function FinancialManagement() {
                         setExpenseIdemKey(createFinanceIdempotencyKey());
                       }}
                       className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-sm font-bold text-primary tabular-nums"
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label className="block text-xs font-semibold text-on-surface mb-1">
+                      {t.management.finances.fxRateDateLabel}
+                    </label>
+                    <input
+                      type="date"
+                      dir="ltr"
+                      value={expenseFxRateDate}
+                      onChange={(e) => {
+                        setExpenseFxRateDate(e.target.value);
+                        setExpenseIdemKey(createFinanceIdempotencyKey());
+                      }}
+                      className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-sm text-primary"
                     />
                   </div>
                   <div className="text-xs">
@@ -2381,7 +2427,7 @@ export function FinancialManagement() {
 
           {isFinanceStaff && payCurrency !== 'TRY' && (
             <div className="p-3 rounded-xl bg-surface border border-outline space-y-2">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                 <div className="min-w-0">
                   <label className="block text-xs font-semibold text-on-surface mb-1">
                     {t.management.finances.exchangeRateLabel}
@@ -2398,6 +2444,21 @@ export function FinancialManagement() {
                       setPayIdemKey(createFinanceIdempotencyKey());
                     }}
                     className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-sm font-bold text-primary tabular-nums"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <label className="block text-xs font-semibold text-on-surface mb-1">
+                    {t.management.finances.fxRateDateLabel}
+                  </label>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    value={payFxRateDate}
+                    onChange={(e) => {
+                      setPayFxRateDate(e.target.value);
+                      setPayIdemKey(createFinanceIdempotencyKey());
+                    }}
+                    className="w-full min-w-0 px-3.5 py-2 rounded-xl border border-outline bg-surface-card text-sm text-primary"
                   />
                 </div>
                 <div className="text-xs">

@@ -16,10 +16,12 @@ import {
   handleAdminSetFinanceAccess,
   handleAdminSetPersonStatus,
   handleAdminSetRoles,
+  handleAdminTransferApartmentLink,
   handleAdminUpdateApartment,
   handleAdminUpdateApartmentLink,
   handleAdminUpdateApartmentOccupancy,
   handleAdminUpdateApartmentUnit,
+  handleAdminUpdatePerson,
   handleAdminUpdateSettings,
   handleAdminUpsertApartmentLink,
 } from './admin';
@@ -32,7 +34,20 @@ import {
   handleChangePassword,
   handleGetMe,
   handleRecovery,
+  handleUpdateMe,
+  handleUpdateMyNotifications,
 } from './auth';
+import {
+  handleCreateAnnouncement,
+  handleDeleteDocument,
+  handleDownloadDocumentFile,
+  handleListAnnouncements,
+  handleListDocuments,
+  handleMarkAnnouncementRead,
+  handlePatchAnnouncement,
+  handlePublishDocument,
+  handleUploadDocument,
+} from './comms';
 import {
   handleFinanceApartmentDetail,
   handleFinanceApartmentsList,
@@ -88,7 +103,71 @@ export async function routeApiV1(
   if (path === '/api/v1/auth/change-password') return handleChangePassword(request, env, ctx);
   if (path === '/api/v1/auth/activate') return handleActivateAccount(request, env, ctx);
   if (path === '/api/v1/auth/recovery') return handleRecovery(request, env, ctx);
-  if (path === '/api/v1/me') return handleGetMe(request, env, ctx);
+  if (path === '/api/v1/me') {
+    if (request.method === 'GET') return handleGetMe(request, env, ctx);
+    if (request.method === 'PATCH') return handleUpdateMe(request, env, ctx);
+    return jsonError(
+      405,
+      'METHOD_NOT_ALLOWED',
+      `Method ${request.method} is not allowed.`,
+      env,
+      ctx,
+      undefined,
+      { allow: 'GET, PATCH' }
+    );
+  }
+  if (path === '/api/v1/me/notifications') {
+    return handleUpdateMyNotifications(request, env, ctx);
+  }
+
+  // Stage 7: Live Communications (Announcements & Documents)
+  if (path === '/api/v1/announcements') {
+    if (request.method === 'GET') return handleListAnnouncements(request, env, ctx);
+    if (request.method === 'POST') return handleCreateAnnouncement(request, env, ctx);
+    return jsonError(
+      405,
+      'METHOD_NOT_ALLOWED',
+      `Method ${request.method} is not allowed.`,
+      env,
+      ctx,
+      undefined,
+      { allow: 'GET, POST' }
+    );
+  }
+  const annReadMatch = path.match(/^\/api\/v1\/announcements\/([^/]+)\/read$/);
+  if (annReadMatch) {
+    return handleMarkAnnouncementRead(request, env, ctx, decodeURIComponent(annReadMatch[1]));
+  }
+  const annItemMatch = path.match(/^\/api\/v1\/announcements\/([^/]+)$/);
+  if (annItemMatch) {
+    return handlePatchAnnouncement(request, env, ctx, decodeURIComponent(annItemMatch[1]));
+  }
+
+  if (path === '/api/v1/documents') {
+    if (request.method === 'GET') return handleListDocuments(request, env, ctx);
+    if (request.method === 'POST') return handleUploadDocument(request, env, ctx);
+    return jsonError(
+      405,
+      'METHOD_NOT_ALLOWED',
+      `Method ${request.method} is not allowed.`,
+      env,
+      ctx,
+      undefined,
+      { allow: 'GET, POST' }
+    );
+  }
+  const docPublishMatch = path.match(/^\/api\/v1\/documents\/([^/]+)\/publish$/);
+  if (docPublishMatch) {
+    return handlePublishDocument(request, env, ctx, decodeURIComponent(docPublishMatch[1]));
+  }
+  const docFileMatch = path.match(/^\/api\/v1\/documents\/([^/]+)\/file$/);
+  if (docFileMatch) {
+    return handleDownloadDocumentFile(request, env, ctx, decodeURIComponent(docFileMatch[1]));
+  }
+  const docItemMatch = path.match(/^\/api\/v1\/documents\/([^/]+)$/);
+  if (docItemMatch) {
+    return handleDeleteDocument(request, env, ctx, decodeURIComponent(docItemMatch[1]));
+  }
 
   // Phase 2: Finance Ledger endpoints
   if (path === '/api/v1/finances/summary') {
@@ -391,6 +470,15 @@ export async function routeApiV1(
       ctx,
       decodeURIComponent(revokeSessionsMatch[1])
     );
+  }
+
+  const personItemMatch = path.match(/^\/api\/v1\/admin\/people\/([^/]+)$/);
+  if (personItemMatch) {
+    return handleAdminUpdatePerson(request, env, ctx, decodeURIComponent(personItemMatch[1]));
+  }
+
+  if (path === '/api/v1/admin/apartments/transfer') {
+    return handleAdminTransferApartmentLink(request, env, ctx);
   }
 
   if (path === '/api/v1/admin/apartments') {

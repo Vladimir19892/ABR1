@@ -31,7 +31,33 @@ export function useViewportSafeAreaBridge(): void {
     const root = document.documentElement;
     let lastWidth = window.innerWidth;
     let baselineHeight = Math.max(window.innerHeight, root.clientHeight);
+    let lastVisibleHeight = window.visualViewport?.height ?? window.innerHeight;
     let scrollTimer: number | null = null;
+    let focusOutTimer: number | null = null;
+
+    const ensureFocusedInputVisible = (target: EventTarget | null, delayMs = 120) => {
+      if (!isEditableElement(target instanceof Element ? target : null)) return;
+      if (scrollTimer !== null) {
+        window.clearTimeout(scrollTimer);
+      }
+      scrollTimer = window.setTimeout(() => {
+        scrollTimer = null;
+        if (document.activeElement !== target || !(target instanceof HTMLElement)) return;
+        const vvHeight = window.visualViewport?.height ?? window.innerHeight;
+        const rect = target.getBoundingClientRect();
+        const safeTop = parseFloat(getComputedStyle(root).getPropertyValue('--abr1-safe-top')) || 0;
+        const inModal = Boolean(target.closest('.abr1-modal-panel'));
+        const stickyHeader = inModal ? null : document.querySelector('header.abr1-header-bar');
+        const headerRect = stickyHeader instanceof HTMLElement ? stickyHeader.getBoundingClientRect() : null;
+        const headerClearance =
+          headerRect && headerRect.height > 0 && headerRect.bottom > 0
+            ? headerRect.bottom + 12
+            : safeTop + 12;
+        if (rect.top < headerClearance || rect.bottom > vvHeight - 24) {
+          target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }, delayMs);
+    };
 
     const syncViewportState = () => {
       const currentWidth = window.innerWidth;
@@ -43,6 +69,8 @@ export function useViewportSafeAreaBridge(): void {
       const vv = window.visualViewport;
       const scale = vv?.scale ?? 1;
       const visibleHeight = vv && scale <= 1.05 ? vv.height : window.innerHeight;
+      const prevVisible = lastVisibleHeight;
+      lastVisibleHeight = visibleHeight;
 
       if (visibleHeight > 0 && scale <= 1.05) {
         root.style.setProperty('--abr1-visual-vh', `${Math.round(visibleHeight)}px`);
@@ -54,7 +82,7 @@ export function useViewportSafeAreaBridge(): void {
       const shrinkFromInner = vv ? window.innerHeight - vv.height : 0;
       const shrinkFromBaseline = vv ? baselineHeight - vv.height : 0;
 
-      if (!activeEditable && scale <= 1.05) {
+      if (!activeEditable && scale <= 1.05 && (!vv || vv.height >= window.innerHeight - 20)) {
         baselineHeight = Math.max(baselineHeight, window.innerHeight, root.clientHeight);
       }
 
@@ -65,41 +93,31 @@ export function useViewportSafeAreaBridge(): void {
 
       if (keyboardOpen) {
         root.dataset.abr1KbOpen = 'true';
+        if (visibleHeight < prevVisible - 24) {
+          ensureFocusedInputVisible(document.activeElement, 30);
+        }
       } else {
         delete root.dataset.abr1KbOpen;
       }
     };
 
-    const ensureFocusedInputVisible = (target: EventTarget | null) => {
-      if (!isEditableElement(target instanceof Element ? target : null)) return;
-      if (scrollTimer !== null) {
-        window.clearTimeout(scrollTimer);
-      }
-      scrollTimer = window.setTimeout(() => {
-        scrollTimer = null;
-        if (document.activeElement !== target || !(target instanceof HTMLElement)) return;
-        const vvHeight = window.visualViewport?.height ?? window.innerHeight;
-        const rect = target.getBoundingClientRect();
-        const safeTop = parseFloat(getComputedStyle(root).getPropertyValue('--abr1-safe-top')) || 0;
-        const stickyHeader = document.querySelector('header.abr1-header-bar');
-        const headerRect = stickyHeader instanceof HTMLElement ? stickyHeader.getBoundingClientRect() : null;
-        const headerClearance =
-          headerRect && headerRect.height > 0 && headerRect.bottom > 0
-            ? headerRect.bottom + 12
-            : safeTop + 12;
-        if (rect.top < headerClearance || rect.bottom > vvHeight - 20) {
-          target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        }
-      }, 120);
-    };
-
     const onFocusIn = (e: FocusEvent) => {
+      if (focusOutTimer !== null) {
+        window.clearTimeout(focusOutTimer);
+        focusOutTimer = null;
+      }
       syncViewportState();
-      ensureFocusedInputVisible(e.target);
+      ensureFocusedInputVisible(e.target, 120);
     };
 
     const onFocusOut = () => {
-      window.setTimeout(syncViewportState, 60);
+      if (focusOutTimer !== null) {
+        window.clearTimeout(focusOutTimer);
+      }
+      focusOutTimer = window.setTimeout(() => {
+        focusOutTimer = null;
+        syncViewportState();
+      }, 180);
     };
 
     syncViewportState();
@@ -114,6 +132,9 @@ export function useViewportSafeAreaBridge(): void {
     return () => {
       if (scrollTimer !== null) {
         window.clearTimeout(scrollTimer);
+      }
+      if (focusOutTimer !== null) {
+        window.clearTimeout(focusOutTimer);
       }
       window.removeEventListener('resize', syncViewportState);
       window.removeEventListener('orientationchange', syncViewportState);

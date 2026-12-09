@@ -157,7 +157,7 @@ export async function handleFinanceReportExport(
   }
 
   const [{ apartments, year }, ledger] = await Promise.all([
-    getFinanceApartments(env),
+    getFinanceApartments(env, periodKey),
     getFinanceLedger(env, { block, periodKey, includeReversed: false }),
   ]);
 

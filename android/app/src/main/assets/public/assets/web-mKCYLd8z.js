@@ -1,1 +1,0 @@
-import{t as e}from"./index-D3PEopaN.js";var t=class extends e{async setSystemBarsStyle(){this.unavailable(`not available for web`)}async showSystemBars(){this.unavailable(`not available for web`)}async hideSystemBars(){this.unavailable(`not available for web`)}};export{t as SafeAreaWeb};

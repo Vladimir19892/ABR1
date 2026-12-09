@@ -628,7 +628,7 @@ SELECT
   ${sqlString(nowIso)}
 FROM people
 WHERE email_normalized = ${sqlString(residentNormalized)}
-ON CONFLICT(person_id, apartment_id, relationship_type) DO UPDATE SET
+ON CONFLICT(person_id, apartment_id, relationship_type) WHERE is_active = 1 DO UPDATE SET
   is_primary_contact = 1,
   can_view_finances = 0,
   finance_access_granted_by = NULL,
